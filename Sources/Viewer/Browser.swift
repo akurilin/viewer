@@ -1,0 +1,351 @@
+import AppKit
+
+final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionViewDelegate {
+    private let sidebar = Sidebar()
+    private let header = Surface(Style.canvas)
+    private let toggle = Button("sidebar.left", "Toggle Sidebar (⌘S)") {}
+    private let open = Button("folder.badge.plus", "Open Folder (⌘O)") {}
+    private let back = Button("chevron.left", "Back (⌘[)") {}
+    private let forward = Button("chevron.right", "Forward (⌘])") {}
+    private let up = Button("arrow.up", "Parent Folder (⌘↑)") {}
+    private let folderButton = Button("chevron.down", "Enclosing folders") {}
+    private let count = label("", size: 12, color: .secondaryLabelColor)
+    private let filter = Button("line.3.horizontal.decrease.circle", "Filter media") {}
+    private let sort = Button("arrow.up.arrow.down", "Sort by") {}
+    private let slider = NSSlider(value: GridLayout.defaultSize, minValue: 84, maxValue: 340, target: nil, action: nil)
+    private let grid = MediaGrid()
+    private let gridLayout = GridLayout()
+    private let scroll = NSScrollView()
+    private let empty = EmptyState()
+    private let detail = Detail()
+    private let thumbnails = Thumbnails()
+    private let spinner = NSProgressIndicator()
+
+    private var folder: Folder?
+    private var files = [Media]()
+    private var options = DisplayOptions()
+    private var navigation = Navigation()
+    private var scan: Task<Folder, Error>?
+    private var sorting: Task<[Media], Never>?
+    private var focused: Int?
+    private var sidebarVisible = true
+
+    override func loadView() {
+        let root = DropSurface(Style.canvas)
+        root.registerForDraggedTypes([.fileURL])
+        root.open = { [weak self] in self?.openURL($0) }
+        view = root
+        grid.collectionViewLayout = gridLayout
+        grid.backgroundColors = [.clear]
+        grid.isSelectable = true
+        grid.register(Tile.self, forItemWithIdentifier: Tile.reuseID)
+        grid.dataSource = self
+        grid.delegate = self
+        grid.show = { [weak self] in self?.showDetail($0) }
+        grid.autoresizingMask = [.width]
+        scroll.documentView = grid
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.automaticallyAdjustsContentInsets = false
+
+        slider.target = self
+        slider.action = #selector(resizeTiles)
+        slider.isContinuous = true
+        slider.controlSize = .small
+        slider.toolTip = "Thumbnail size"
+        folderButton.imagePosition = .imageTrailing
+        folderButton.image = symbol("chevron.down", size: 10)
+        folderButton.font = .systemFont(ofSize: 14, weight: .semibold)
+        folderButton.cell?.lineBreakMode = .byTruncatingMiddle
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        [back, forward, up, folderButton, count, slider, filter, sort].forEach(header.addSubview)
+        [scroll, sidebar, header, toggle, open, empty, detail, spinner].forEach(root.addSubview)
+        [sidebar, header, toggle, open].forEach { $0.isHidden = true }
+
+        empty.button.handler = { [weak self] in self?.choose() }
+        open.handler = empty.button.handler
+        sidebar.go = { [weak self] in self?.browse($0) }
+        toggle.handler = { [weak self] in self?.toggleSidebar() }
+        back.handler = { [weak self] in self?.navigate(.back) }
+        forward.handler = { [weak self] in self?.navigate(.forward) }
+        up.handler = { [weak self] in self?.parentFolder() }
+        folderButton.handler = { [weak self] in self?.pathMenu() }
+        sort.handler = { [weak self] in self?.sortMenu() }
+        filter.handler = { [weak self] in self?.filterMenu() }
+        detail.close.handler = { [weak self] in self?.dismissDetail() }
+        detail.previous.handler = { [weak self] in self?.step(-1) }
+        detail.next.handler = { [weak self] in self?.step(1) }
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        let bounds = view.bounds
+        let left: CGFloat = sidebar.isHidden ? 0 : Style.sidebar
+        sidebar.frame = CGRect(x: 0, y: 0, width: Style.sidebar, height: bounds.height)
+        toggle.frame = CGRect(x: 88, y: 12, width: 34, height: 32)
+        open.frame = CGRect(x: 130, y: 12, width: 34, height: 32)
+        let x: CGFloat = sidebar.isHidden ? 170 : left + 8
+        let w = bounds.width - x
+        header.frame = CGRect(x: x, y: 0, width: w, height: Style.header)
+        for (index, button) in [back, forward, up].enumerated() {
+            button.frame = CGRect(x: 31 * index, y: 12, width: 30, height: 32)
+        }
+        slider.isHidden = w < 560
+        let trailing: CGFloat = slider.isHidden ? 96 : 210
+        let available = max(40, w - trailing - 108)
+        let titleWidth = min(available, folderButton.intrinsicContentSize.width + 16)
+        folderButton.frame = CGRect(x: 101, y: 12, width: titleWidth, height: 32)
+        count.frame = CGRect(x: 109 + titleWidth, y: 20, width: max(0, available - titleWidth - 8), height: 18)
+        count.isHidden = count.frame.width < count.intrinsicContentSize.width
+        slider.frame = CGRect(x: w - 202, y: 18, width: 102, height: 20)
+        filter.frame = CGRect(x: w - 86, y: 12, width: 34, height: 32)
+        sort.frame = CGRect(x: w - 48, y: 12, width: 34, height: 32)
+        scroll.frame = CGRect(x: left, y: Style.header, width: bounds.width - left, height: bounds.height - Style.header)
+        empty.frame = folder == nil ? bounds : scroll.frame
+        detail.frame = bounds
+        spinner.frame = CGRect(x: bounds.midX - 8, y: 20, width: 16, height: 16)
+    }
+
+    @objc func choose() {
+        guard view.window?.attachedSheet == nil else { return }
+        let start = folder?.url ?? FileManager.default.homeDirectoryForCurrentUser
+        presentAsSheet(FolderPicker(at: start) { [weak self] in self?.browse($0) })
+    }
+
+    func openURL(_ url: URL) {
+        guard url.isFileURL else { return }
+        if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+            browse(url)
+        } else if Kind.identify(url) != nil {
+            options.kind = nil
+            browse(url.deletingLastPathComponent(), reveal: url)
+        } else {
+            alert("Choose a folder or a supported image or video.")
+        }
+    }
+
+    private func alert(_ message: String) {
+        guard let window = view.window else { return }
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t open item"
+        alert.informativeText = message
+        alert.beginSheetModal(for: window)
+    }
+
+    private func browse(_ url: URL, via move: Navigation.Move = .open, reveal: URL? = nil) {
+        scan?.cancel()
+        spinner.startAnimation(nil)
+        let task = Task.detached(priority: .userInitiated) { try Folder.scan(url.standardizedFileURL) }
+        scan = task
+        Task {
+            let result = await task.result
+            guard !task.isCancelled else { return }
+            spinner.stopAnimation(nil)
+            switch result {
+            case .failure(let error): alert(error.localizedDescription)
+            case .success(let folder):
+                dismissDetail()
+                navigation.visit(folder.url, via: move)
+                self.folder = folder
+                thumbnails.clear()
+                sidebar.update(folder)
+                sidebar.isHidden = !sidebarVisible
+                header.isHidden = false
+                toggle.isHidden = false
+                open.isHidden = false
+                back.isEnabled = !navigation.back.isEmpty
+                forward.isEnabled = !navigation.forward.isEmpty
+                up.isEnabled = folder.url.path != "/"
+                folderButton.title = folder.url.lastPathComponent + " "
+                folderButton.toolTip = folder.url.path
+                refresh(reveal: reveal)
+            }
+        }
+    }
+
+    private func refresh(reveal: URL? = nil) {
+        guard let folder else { return }
+        sorting?.cancel()
+        let task = Task.detached(priority: .userInitiated) { [options] in options.apply(to: folder.files) }
+        sorting = task
+        Task {
+            let sorted = await task.value
+            guard !task.isCancelled else { return }
+            dismissDetail()
+            files = sorted
+            count.stringValue = "\(files.count.formatted()) \(files.count == 1 ? "item" : "items")"
+            filter.active = options.kind != nil
+            empty.isHidden = true
+            if files.isEmpty {
+                if let kind = options.kind {
+                    empty.show("No \(kind.rawValue.lowercased())", "Choose All Media in the filter to see other files.")
+                } else {
+                    empty.show("No media here", "Explore a subfolder or open another folder.")
+                }
+            }
+            view.needsLayout = true
+            view.layoutSubtreeIfNeeded()
+            grid.deselectAll(nil)
+            grid.reloadData()
+            grid.scroll(.zero)
+            view.window?.makeFirstResponder(grid)
+            if let reveal, let index = files.firstIndex(where: { $0.url.standardizedFileURL == reveal.standardizedFileURL }) {
+                showDetail(index)
+            }
+        }
+    }
+
+    @objc func toggleSidebar() {
+        guard folder != nil, focused == nil else { return }
+        sidebarVisible.toggle()
+        sidebar.isHidden = !sidebarVisible
+        view.needsLayout = true
+    }
+
+    func navigate(_ move: Navigation.Move) {
+        let url = move == .back ? navigation.back.last : navigation.forward.last
+        if let url { browse(url, via: move) }
+    }
+
+    @objc func parentFolder() {
+        if let url = folder?.url, url.path != "/" { browse(url.deletingLastPathComponent()) }
+    }
+
+    @objc func reload() {
+        if let folder { browse(folder.url, via: .reload) }
+    }
+
+    @objc private func resizeTiles() {
+        let anchor = gridLayout.metrics.indices(grid.visibleRect).first
+        gridLayout.target = slider.doubleValue
+        if let anchor {
+            grid.layoutSubtreeIfNeeded()
+            grid.scrollToItems(at: [IndexPath(item: anchor, section: 0)], scrollPosition: .top)
+        }
+    }
+
+    private func pathMenu() {
+        guard var url = folder?.url else { return }
+        let menu = NSMenu()
+        while true {
+            let path = url
+            menu.add(path.lastPathComponent, checked: path == folder?.url) { [weak self] in self?.browse(path) }
+            if url.path == "/" { break }
+            url.deleteLastPathComponent()
+        }
+        menu.present(folderButton)
+    }
+
+    private func sortMenu() {
+        let menu = NSMenu()
+        for order in Ordering.allCases {
+            menu.add(order.rawValue, checked: options.order == order) { [weak self] in
+                self?.options.order = order
+                self?.options.descending = [.modified, .created, .size].contains(order)
+                self?.refresh()
+            }
+        }
+        menu.addItem(.separator())
+        for reverse in [false, true] {
+            menu.add(reverse ? "Descending" : "Ascending", checked: options.descending == reverse) { [weak self] in
+                self?.options.descending = reverse
+                self?.refresh()
+            }
+        }
+        menu.present(sort)
+    }
+
+    private func filterMenu() {
+        let menu = NSMenu()
+        for kind: Kind? in [nil, .image, .video] {
+            menu.add(kind?.rawValue ?? "All Media", checked: options.kind == kind) { [weak self] in
+                self?.options.kind = kind
+                self?.refresh()
+            }
+        }
+        menu.present(filter)
+    }
+
+    private func showDetail(_ index: Int) {
+        guard files.indices.contains(index) else { return }
+        focused = index
+        detail.show(files[index], index: index, total: files.count)
+        view.window?.makeFirstResponder(nil)
+    }
+
+    private func step(_ delta: Int) {
+        if let focused { showDetail(focused + delta) }
+    }
+
+    private func dismissDetail() {
+        guard let index = focused else { return }
+        detail.stop()
+        detail.isHidden = true
+        focused = nil
+        let path = IndexPath(item: index, section: 0)
+        grid.selectionIndexPaths = [path]
+        if !grid.visibleRect.contains(gridLayout.metrics.frame(index)) {
+            grid.scrollToItems(at: [path], scrollPosition: .centeredVertically)
+        }
+        view.window?.makeFirstResponder(grid)
+    }
+
+    func handleKey(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
+              let key = event.charactersIgnoringModifiers else { return false }
+        if focused != nil {
+            switch key {
+            case "\u{1B}", "\r": dismissDetail()
+            case "\u{F702}": step(-1)
+            case "\u{F703}": step(1)
+            case "z": detail.toggleZoom()
+            case " ": detail.togglePlayback()
+            default: return false
+            }
+        } else if key == "\r" && folder == nil {
+            choose()
+        } else { return false }
+        return true
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { files.count }
+
+    func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
+        let tile = collectionView.makeItem(withIdentifier: Tile.reuseID, for: indexPath) as! Tile
+        tile.bind(files[indexPath.item], queue: thumbnails)
+        return tile
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, willDisplay item: NSCollectionViewItem, forRepresentedObjectAt indexPath: IndexPath) {
+        (item as? Tile)?.start()
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, didEndDisplaying item: NSCollectionViewItem, forRepresentedObjectAt indexPath: IndexPath) {
+        (item as? Tile)?.stop()
+    }
+}
+
+final class ActionItem: NSMenuItem {
+    private let handler: () -> Void
+    init(_ title: String, key: String = "", handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(invoke), keyEquivalent: key)
+        target = self
+    }
+    required init(coder: NSCoder) { fatalError() }
+    @objc private func invoke() { handler() }
+}
+
+extension NSMenu {
+    func add(_ title: String, checked: Bool, action: @escaping () -> Void) {
+        let item = ActionItem(title, handler: action)
+        item.state = checked ? .on : .off
+        addItem(item)
+    }
+    func present(_ button: NSButton) {
+        popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 3), in: button)
+    }
+}
