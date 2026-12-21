@@ -8,6 +8,7 @@ final class App: NSObject, NSApplicationDelegate {
                                   styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
     private var incoming: URL?
+    private let launchedAt = Date()
 
     static func main() {
         let app = NSApplication.shared
@@ -48,6 +49,21 @@ final class App: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let url = urls.first else { return }
         if window.isVisible { browser.openURL(url) } else { incoming = url }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // Finder normally reactivates the running process, even after the app is rebuilt.
+        // Only switch builds on a deliberate reopen, never during a browsing session.
+        let bundle = Bundle.main
+        guard bundle.bundleURL.pathExtension == "app", let path = bundle.executablePath,
+              let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let modified = attributes[.modificationDate] as? Date, modified > launchedAt else { return true }
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: bundle.bundleURL, configuration: config) { replacement, _ in
+            if replacement != nil { sender.terminate(nil) }
+        }
+        return false
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

@@ -4,7 +4,9 @@ A small native macOS media browser. Open a folder or drop one onto the window. V
 
 ## Start Viewer
 
-In Finder, double-click **Viewer.app** in this folder. On a fresh checkout or after changing the code, double-click **Start Viewer.command**. It opens Terminal, builds the app if needed, and launches Viewer. Building requires macOS 14 or newer and Xcode.
+In Finder, double-click **Viewer.app** in this folder. The older location at `build/Viewer.app` points to this same app. If a new build was installed while Viewer was running, reopening it switches to the new build and starts a fresh private session.
+
+On a fresh checkout or after editing the code yourself, double-click **Start Viewer.command**. It opens Terminal, builds the app if needed, and launches Viewer. Building requires macOS 14 or newer and Xcode.
 
 Press **⇧⌘G** to go directly to a folder. Type or paste a path like `~/Pictures` and press Return. Relative paths start from the current folder, or your home folder on the welcome screen.
 
@@ -12,10 +14,10 @@ To build and run from Terminal, use the following commands.
 
 ```sh
 ./scripts/build.sh
-open build/Viewer.app
+open Viewer.app
 ```
 
-The script produces a locally signed release build. You can also open `Package.swift` in Xcode or use `swift run Viewer /path/to/folder`. Run the tests with `swift test`.
+Run `./scripts/check.sh` to run tests and update the locally signed release without opening any windows. The build checks the signature and matches the executable's build ID to the Swift release. You can also open `Package.swift` in Xcode or use `swift run Viewer /path/to/folder`.
 
 ## Browse
 
