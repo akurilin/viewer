@@ -269,6 +269,9 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
             let origin = scroll.contentView.bounds.origin
             grid.stopPreview()
             files = sorted
+            // Reload before any layout. A pending pass would ask for items of the old, longer list.
+            grid.deselectAll(nil)
+            grid.reloadData()
             if let next {
                 focused = next
                 detail.updatePosition(index: next, total: files.count)
@@ -287,8 +290,6 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
             }
             view.needsLayout = true
             view.layoutSubtreeIfNeeded()
-            grid.deselectAll(nil)
-            grid.reloadData()
             if live {
                 grid.layoutSubtreeIfNeeded()
                 grid.scroll(origin)
