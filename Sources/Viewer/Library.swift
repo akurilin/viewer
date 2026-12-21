@@ -69,9 +69,12 @@ struct DisplayOptions {
     var descending = false
 
     func apply(to files: [Media]) -> [Media] {
-        files.filter { kind == nil || kind == $0.kind }.sorted {
+        var result = files
+        if let kind { result = files.filter { $0.kind == kind } }
+        result.sort {
             descending ? order.precedes($1, $0) : order.precedes($0, $1)
         }
+        return result
     }
 }
 
@@ -82,7 +85,7 @@ struct Folder {
 
     // Read only direct children, prefetching metadata without opening media.
     static func scan(_ url: URL) throws -> Folder {
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isPackageKey,
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey,
                                         .fileSizeKey, .creationDateKey, .contentModificationDateKey]
         let entries = try FileManager.default.contentsOfDirectory(
             at: url, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles
@@ -92,7 +95,10 @@ struct Folder {
             try Task.checkCancellation()
             guard let info = try? entry.resourceValues(forKeys: keys) else { continue }
             if info.isDirectory == true {
-                if info.isPackage != true { folder.directories.append(entry) }
+                // Only directories can be packages. Avoid a type lookup for every photo.
+                if (try? entry.resourceValues(forKeys: [.isPackageKey]))?.isPackage != true {
+                    folder.directories.append(entry)
+                }
             } else if info.isRegularFile == true, let kind = Kind.identify(entry) {
                 folder.files.append(Media(url: entry, kind: kind, size: info.fileSize ?? 0,
                                           modified: info.contentModificationDate ?? .distantPast,

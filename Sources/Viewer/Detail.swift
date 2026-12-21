@@ -102,7 +102,7 @@ final class Detail: WindowSurface {
         spinner.stopAnimation(nil)
     }
 
-    func show(_ file: Media, index: Int, total: Int) {
+    func show(_ file: Media, index: Int, total: Int, placeholder: CGImage?) {
         stop()
         isHidden = false
         name.stringValue = file.name
@@ -135,6 +135,11 @@ final class Detail: WindowSurface {
             }
             player.play()
         } else {
+            // Present pixels immediately while the original decodes for zooming.
+            if let placeholder {
+                photo.image = NSImage(cgImage: placeholder, size: .zero)
+                spinner.stopAnimation(nil)
+            }
             // Decode the original only for the focused photo, preserving orientation.
             let gif = file.url.pathExtension.lowercased() == "gif"
             let task = Task(priority: .userInitiated) { await decoder.decode(file, animated: gif) }

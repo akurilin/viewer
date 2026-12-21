@@ -21,6 +21,7 @@ struct Preview {
     static func movie(_ url: URL, limit: Int) async -> Preview {
         let asset = AVURLAsset(url: url)
         let seconds = (try? await asset.load(.duration).seconds) ?? 0
+        guard !Task.isCancelled else { return Preview(image: nil) }
         let time = seconds.isFinite && seconds > 0 ? seconds : 0
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
@@ -48,12 +49,19 @@ struct Preview {
 final class Thumbnails {
     private final class Box: NSObject {
         let value: Preview
-        init(_ value: Preview) { self.value = value }
+        let file: Media
+        let limit: Int
+        init(_ value: Preview, file: Media, limit: Int) {
+            self.value = value
+            self.file = file
+            self.limit = limit
+        }
     }
 
     private struct Job {
         let id: UUID
         let file: Media
+        let limit: Int
         let finish: (Preview) -> Void
     }
 
@@ -62,17 +70,31 @@ final class Thumbnails {
     private var running = [UUID: Task<Preview, Never>]()
     private var active = [Kind: Int]()
     private let parallelism: [Kind: Int] = [.image: min(6, max(2, ProcessInfo.processInfo.activeProcessorCount / 2)), .video: 2]
-    private let pixelLimit = 640
+
+    // Leave some room for cropping a landscape photo into a square. Buckets let
+    // nearby slider positions reuse the same decoded image.
+    nonisolated static func pixelLimit(side: CGFloat, scale: CGFloat) -> Int {
+        let cropAllowance = 1.25
+        let bucket = 128
+        let pixels = Int(ceil(side * scale * cropAllowance))
+        return min(768, max(256, (pixels + bucket - 1) / bucket * bucket))
+    }
 
     init() {
         cache.totalCostLimit = 192 * 1024 * 1024
         cache.countLimit = 1600
     }
 
-    func clear() {
+    func cancelAll() {
         pending.removeAll()
         running.values.forEach { $0.cancel() }
-        cache.removeAllObjects()
+    }
+
+    // The URL identifies a cache slot. File metadata distinguishes a new edit at that URL.
+    func cached(_ file: Media, limit: Int = 0) -> Preview? {
+        guard let box = cache.object(forKey: file.url as NSURL),
+              box.file == file, box.limit >= limit else { return nil }
+        return box.value
     }
 
     func cancel(_ id: UUID) {
@@ -80,12 +102,12 @@ final class Thumbnails {
         running[id]?.cancel()
     }
 
-    func request(_ file: Media, finish: @escaping (Preview) -> Void) -> UUID? {
-        if let cached = cache.object(forKey: file.url as NSURL) {
-            finish(cached.value)
+    func request(_ file: Media, limit: Int, finish: @escaping (Preview) -> Void) -> UUID? {
+        if let cached = cached(file, limit: limit) {
+            finish(cached)
             return nil
         }
-        let job = Job(id: UUID(), file: file, finish: finish)
+        let job = Job(id: UUID(), file: file, limit: limit, finish: finish)
         pending.append(job)
         pump(file.kind)
         return job.id
@@ -97,12 +119,13 @@ final class Thumbnails {
               let index = pending.firstIndex(where: { $0.file.kind == kind }) {
             let job = pending.remove(at: index)
             active[kind, default: 0] += 1
-            let task = Task.detached(priority: .userInitiated) { [pixelLimit] in
+            let task = Task.detached(priority: .userInitiated) { [file = job.file, limit = job.limit] in
+                guard !Task.isCancelled else { return Preview(image: nil) }
                 switch kind {
                 case .image:
-                    return Preview(image: Preview.photo(job.file.url, limit: pixelLimit))
+                    return Preview(image: Preview.photo(file.url, limit: limit))
                 case .video:
-                    return await Preview.movie(job.file.url, limit: pixelLimit)
+                    return await Preview.movie(file.url, limit: limit)
                 }
             }
             running[job.id] = task
@@ -110,11 +133,13 @@ final class Thumbnails {
                 let preview = await task.value
                 running[job.id] = nil
                 active[kind, default: 0] -= 1
-                if !task.isCancelled {
-                    let cost = preview.image.map { $0.bytesPerRow * $0.height } ?? 1
-                    cache.setObject(Box(preview), forKey: job.file.url as NSURL, cost: cost)
-                    job.finish(preview)
+                // ImageIO may finish after the tile scrolls away. Keep its useful work
+                // for a reverse scroll, without writing into a recycled cell.
+                if let image = preview.image, cached(job.file, limit: job.limit) == nil {
+                    let box = Box(preview, file: job.file, limit: job.limit)
+                    cache.setObject(box, forKey: job.file.url as NSURL, cost: image.bytesPerRow * image.height)
                 }
+                if !task.isCancelled { job.finish(preview) }
                 pump(kind)
             }
         }

@@ -159,11 +159,13 @@ final class MediaGrid: NSCollectionView {
 
 final class Tile: NSCollectionViewItem {
     static let reuseID = NSUserInterfaceItemIdentifier("media")
+    private static let warning = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Preview unavailable")
     let picture = NSView()
     private let badge = NSTextField(labelWithString: "")
     private let missing = NSImageView()
     private weak var queue: Thumbnails?
     private var request: UUID?
+    private var requestedLimit = 0
     private(set) var file: Media?
 
     override func loadView() {
@@ -176,7 +178,6 @@ final class Tile: NSCollectionViewItem {
         picture.layer?.masksToBounds = true
         picture.layer?.contentsGravity = .resizeAspectFill
         picture.layer?.backgroundColor = NSColor(white: 0.14, alpha: 1).cgColor
-        picture.layer?.minificationFilter = .trilinear
         view.addSubview(picture)
         badge.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         badge.textColor = .white
@@ -186,6 +187,7 @@ final class Tile: NSCollectionViewItem {
         badge.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.68).cgColor
         picture.addSubview(badge)
         missing.contentTintColor = .secondaryLabelColor
+        missing.image = Self.warning
         picture.addSubview(missing)
     }
 
@@ -194,6 +196,7 @@ final class Tile: NSCollectionViewItem {
         picture.frame = isSelected ? view.bounds.insetBy(dx: 3, dy: 3) : view.bounds
         missing.frame = CGRect(x: picture.bounds.midX - 14, y: picture.bounds.midY - 14, width: 28, height: 28)
         badge.frame = CGRect(x: 7, y: 7, width: ceil(badge.intrinsicContentSize.width) + 10, height: 17)
+        if requestedLimit > 0 { start(side: view.bounds.width) }
     }
 
     override var isSelected: Bool {
@@ -213,18 +216,25 @@ final class Tile: NSCollectionViewItem {
         missing.isHidden = true
         badge.isHidden = media.kind != .video
         badge.stringValue = "▶"
-        start()
+        view.needsLayout = true
     }
 
-    func start() {
-        guard let file, request == nil, picture.layer?.contents == nil else { return }
-        request = queue?.request(file) { [weak self] preview in
+    func start(side: CGFloat) {
+        guard let file else { return }
+        let scale = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1
+        let limit = Thumbnails.pixelLimit(side: side, scale: scale)
+        guard limit > requestedLimit else { return }
+        if let request { queue?.cancel(request) }
+        requestedLimit = limit
+        request = queue?.request(file, limit: limit) { [weak self] preview in
             guard let self, self.file == file else { return }
+            self.request = nil
             self.picture.layer?.contents = preview.image
-            if let time = preview.duration { self.badge.stringValue = "▶  " + time }
+            if let time = preview.duration {
+                self.badge.stringValue = "▶  " + time
+                self.view.needsLayout = true
+            }
             self.missing.isHidden = preview.image != nil
-            self.missing.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Preview unavailable")
-            self.view.needsLayout = true
         }
     }
 
@@ -232,6 +242,7 @@ final class Tile: NSCollectionViewItem {
         (collectionView as? MediaGrid)?.endHoverIfNeeded(for: self)
         if let request { queue?.cancel(request) }
         request = nil
+        requestedLimit = 0
     }
 
     override func prepareForReuse() {

@@ -101,11 +101,10 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
         let target = url.standardizedFileURL
         note.stringValue = "Loading…"
         let task = Task.detached(priority: .userInitiated) {
-            let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey]
-            return try FileManager.default.contentsOfDirectory(at: target, includingPropertiesForKeys: Array(keys),
+            return try FileManager.default.contentsOfDirectory(at: target, includingPropertiesForKeys: [.isDirectoryKey],
                                                                options: .skipsHiddenFiles).filter { child in
-                let data = try? child.resourceValues(forKeys: keys)
-                return data?.isDirectory == true && data?.isPackage != true
+                guard child.hasDirectoryPath else { return false }
+                return (try? child.resourceValues(forKeys: [.isPackageKey]))?.isPackage != true
             }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         }
         job = task

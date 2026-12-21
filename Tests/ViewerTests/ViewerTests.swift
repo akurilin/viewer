@@ -120,6 +120,28 @@ final class ViewerTests: XCTestCase {
         XCTAssertNil(Preview.photo(url, limit: 200))
     }
 
+    @MainActor
+    func testThumbnailReuseAndInvalidation() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 800, pixelsHigh: 400,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0))
+        try bitmap.representation(using: .png, properties: [:])?.write(to: url)
+        let queue = Thumbnails()
+        let file = Media(url: url, kind: .image, size: 500, modified: .distantPast, created: .distantPast)
+        let limit = Thumbnails.pixelLimit(side: 180, scale: 2)
+        let result: Viewer.Preview = await withCheckedContinuation { continuation in
+            _ = queue.request(file, limit: limit) { continuation.resume(returning: $0) }
+        }
+        XCTAssertEqual(result.image?.width, 512)
+        queue.cancelAll()
+        XCTAssertNotNil(queue.cached(file, limit: Thumbnails.pixelLimit(side: 90, scale: 2)))
+        XCTAssertNil(queue.cached(file, limit: Thumbnails.pixelLimit(side: 320, scale: 2)))
+        let edited = Media(url: url, kind: .image, size: 500, modified: Date(), created: .distantPast)
+        XCTAssertNil(queue.cached(edited))
+    }
+
     func testVideoBadges() {
         XCTAssertEqual(Preview.clockText(65.4), "1:05")
         XCTAssertEqual(Preview.clockText(3723), "1:02:03")

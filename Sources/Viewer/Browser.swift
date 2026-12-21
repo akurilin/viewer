@@ -164,7 +164,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
                 dismissDetail()
                 navigation.visit(folder.url, via: move)
                 self.folder = folder
-                thumbnails.clear()
+                thumbnails.cancelAll()
                 sidebar.update(folder)
                 sidebar.isHidden = !sidebarVisible
                 header.isHidden = false
@@ -289,7 +289,8 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         grid.stopPreview()
         scroll.isHidden = true
         focused = index
-        detail.show(files[index], index: index, total: files.count)
+        let file = files[index]
+        detail.show(file, index: index, total: files.count, placeholder: thumbnails.cached(file)?.image)
         view.window?.makeFirstResponder(nil)
     }
 
@@ -338,7 +339,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     }
 
     func collectionView(_ collectionView: NSCollectionView, willDisplay item: NSCollectionViewItem, forRepresentedObjectAt indexPath: IndexPath) {
-        (item as? Tile)?.start()
+        (item as? Tile)?.start(side: gridLayout.metrics.side)
     }
 
     func collectionView(_ collectionView: NSCollectionView, didEndDisplaying item: NSCollectionViewItem, forRepresentedObjectAt indexPath: IndexPath) {

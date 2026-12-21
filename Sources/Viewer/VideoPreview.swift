@@ -159,7 +159,9 @@ final class VideoPreview: NSView {
     private func seek(to seconds: Double) {
         seeking = true
         let position = CMTime(seconds: seconds, preferredTimescale: 600)
-        player.seek(to: position, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+        // Use a nearby frame while dragging, then land exactly when the button comes up.
+        let tolerance = scrub.dragging ? CMTime(seconds: 0.15, preferredTimescale: 600) : .zero
+        player.seek(to: position, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] _ in
             Task { @MainActor in self?.seeking = false }
         }
     }
