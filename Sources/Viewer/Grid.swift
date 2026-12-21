@@ -180,7 +180,8 @@ final class Tile: NSCollectionViewItem {
     static let reuseID = NSUserInterfaceItemIdentifier("media")
     private static let warning = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Preview unavailable")
     let picture = NSView()
-    private let badge = NSTextField(labelWithString: "")
+    private let durationBadge = NSTextField(labelWithString: "")
+    private let sizeBadge = NSTextField(labelWithString: "")
     private let missing = NSImageView()
     private weak var queue: Thumbnails?
     private var request: UUID?
@@ -198,13 +199,15 @@ final class Tile: NSCollectionViewItem {
         picture.layer?.contentsGravity = .resizeAspectFill
         picture.layer?.backgroundColor = NSColor(white: 0.14, alpha: 1).cgColor
         view.addSubview(picture)
-        badge.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        badge.textColor = .white
-        badge.alignment = .center
-        badge.wantsLayer = true
-        badge.layer?.cornerRadius = 5
-        badge.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.68).cgColor
-        picture.addSubview(badge)
+        for badge in [durationBadge, sizeBadge] {
+            badge.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            badge.textColor = .white
+            badge.alignment = .center
+            badge.wantsLayer = true
+            badge.layer?.cornerRadius = 5
+            badge.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.68).cgColor
+            picture.addSubview(badge)
+        }
         missing.contentTintColor = .secondaryLabelColor
         missing.image = Self.warning
         picture.addSubview(missing)
@@ -213,9 +216,31 @@ final class Tile: NSCollectionViewItem {
     override func viewDidLayout() {
         super.viewDidLayout()
         picture.frame = isSelected ? view.bounds.insetBy(dx: 3, dy: 3) : view.bounds
+        guard !picture.bounds.isEmpty else { return }
         missing.frame = CGRect(x: picture.bounds.midX - 14, y: picture.bounds.midY - 14, width: 28, height: 28)
-        badge.frame = CGRect(x: 7, y: 7, width: ceil(badge.intrinsicContentSize.width) + 10, height: 17)
+        layoutBadges()
         if requestedLimit > 0 { start(side: view.bounds.width) }
+    }
+
+    private func layoutBadges() {
+        let compact = picture.bounds.width < 100
+        let inset: CGFloat = compact ? 4 : 7
+        let padding: CGFloat = compact ? 6 : 10
+        let height: CGFloat = 17
+        let width = ceil(sizeBadge.intrinsicContentSize.width) + padding
+        sizeBadge.frame = CGRect(x: picture.bounds.width - inset - width, y: inset, width: width, height: height)
+        if !durationBadge.isHidden {
+            // Move the runtime to the top left when both labels can't fit in one row.
+            let fontSize: CGFloat = compact ? 10 : 11
+            if durationBadge.font?.pointSize != fontSize {
+                durationBadge.font = .monospacedDigitSystemFont(ofSize: fontSize, weight: .medium)
+            }
+            let runtimeWidth = min(ceil(durationBadge.intrinsicContentSize.width) + padding,
+                                   picture.bounds.width - 2 * inset)
+            let fits = inset + runtimeWidth + inset <= sizeBadge.frame.minX
+            let y = fits ? inset : picture.bounds.height - inset - height
+            durationBadge.frame = CGRect(x: inset, y: y, width: runtimeWidth, height: height)
+        }
     }
 
     override var isSelected: Bool {
@@ -230,11 +255,12 @@ final class Tile: NSCollectionViewItem {
         self.queue = queue
         file = media
         view.toolTip = media.kind == .video ? nil : media.name
-        view.setAccessibilityLabel(media.name)
+        sizeBadge.stringValue = Preview.sizeText(media.size)
+        view.setAccessibilityLabel("\(media.name), \(sizeBadge.stringValue)")
         picture.layer?.contents = nil
         missing.isHidden = true
-        badge.isHidden = media.kind != .video
-        badge.stringValue = "▶"
+        durationBadge.isHidden = media.kind != .video
+        durationBadge.stringValue = "▶"
         view.needsLayout = true
     }
 
@@ -250,7 +276,7 @@ final class Tile: NSCollectionViewItem {
             self.request = nil
             self.picture.layer?.contents = preview.image
             if let time = preview.duration {
-                self.badge.stringValue = "▶  " + time
+                self.durationBadge.stringValue = "▶ " + time
                 self.view.needsLayout = true
             }
             self.missing.isHidden = preview.image != nil

@@ -142,6 +142,46 @@ final class ViewerTests: XCTestCase {
         XCTAssertNil(queue.cached(edited))
     }
 
+    func testCompactFileSizes() {
+        XCTAssertEqual(Preview.sizeText(0), "0 B")
+        XCTAssertEqual(Preview.sizeText(999), "999 B")
+        XCTAssertEqual(Preview.sizeText(1_000), "1 KB")
+        XCTAssertEqual(Preview.sizeText(999_500), "1 MB")
+        XCTAssertEqual(Preview.sizeText(4_268_000), "\(4.3.formatted()) MB")
+        XCTAssertEqual(Preview.sizeText(125_680_000), "126 MB")
+        XCTAssertEqual(Preview.sizeText(2_000_000_000), "2 GB")
+    }
+
+    @MainActor
+    func testSizeBadgeLayoutAndReuse() throws {
+        _ = NSApplication.shared
+        let tile = Tile()
+        let queue = Thumbnails()
+        let video = Media(url: URL(fileURLWithPath: "Clip.mov"), kind: .video, size: 125_000_000,
+                          modified: .distantPast, created: .distantPast)
+        tile.bind(video, queue: queue)
+        let badges = tile.picture.subviews.compactMap { $0 as? NSTextField }
+        let size = try XCTUnwrap(badges.first { $0.stringValue == "125 MB" })
+        let duration = try XCTUnwrap(badges.first { $0 !== size })
+        duration.stringValue = "▶ 12:02:03"
+        tile.isSelected = true
+        for side: CGFloat in [78, 84, GridLayout.defaultSize] {
+            tile.view.frame = CGRect(x: 0, y: 0, width: side, height: side)
+            tile.viewDidLayout()
+            XCTAssertTrue(tile.picture.bounds.contains(size.frame))
+            XCTAssertTrue(tile.picture.bounds.contains(duration.frame), "\(duration.frame) in \(tile.picture.bounds)")
+            XCTAssertGreaterThanOrEqual(duration.frame.width, duration.intrinsicContentSize.width)
+            XCTAssertFalse(size.frame.intersects(duration.frame))
+            XCTAssertEqual(tile.picture.bounds.maxX - size.frame.maxX, size.frame.minY)
+        }
+        tile.prepareForReuse()
+        let photo = Media(url: URL(fileURLWithPath: "Still.png"), kind: .image, size: 853_000,
+                          modified: .distantPast, created: .distantPast)
+        tile.bind(photo, queue: queue)
+        XCTAssertEqual(size.stringValue, "853 KB")
+        XCTAssertTrue(duration.isHidden)
+    }
+
     func testVideoBadges() {
         XCTAssertEqual(Preview.clockText(65.4), "1:05")
         XCTAssertEqual(Preview.clockText(3723), "1:02:03")

@@ -6,6 +6,21 @@ struct Preview {
     let image: CGImage?
     var duration: String?
 
+    private static let sizeUnits = ["B", "KB", "MB", "GB", "TB", "PB", "EB"]
+    private static let bytesPerUnit = 1_000.0
+
+    // Use Finder's decimal units and promote a rounded 1000 KB to 1 MB.
+    static func sizeText(_ bytes: Int) -> String {
+        var value = Double(bytes)
+        var unit = 0
+        while value.rounded() >= bytesPerUnit {
+            value /= bytesPerUnit
+            unit += 1
+        }
+        let number = value < 10 ? value.formatted(.number.precision(.fractionLength(0...1))) : String(Int(value.rounded()))
+        return "\(number) \(sizeUnits[unit])"
+    }
+
     static func photo(_ url: URL, limit: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         // Apply EXIF rotation and decompress off the main thread at display size.
