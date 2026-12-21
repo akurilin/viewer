@@ -72,6 +72,7 @@ final class MediaGrid: NSCollectionView {
     var show: ((Int) -> Void)?
     private weak var hovered: Tile?
     private var preview: VideoPreview?
+    private var previewObservers = [NSObjectProtocol]()
     private lazy var tracking = NSTrackingArea(rect: .zero,
         options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved],
         owner: self, userInfo: nil)
@@ -79,17 +80,24 @@ final class MediaGrid: NSCollectionView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         let center = NotificationCenter.default
-        center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
-        center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+        // NSCollectionView observes the same clip view to populate newly visible rows.
+        // Remove only our preview callbacks, leaving AppKit's scroll observer intact.
+        previewObservers.forEach { center.removeObserver($0) }
+        previewObservers.removeAll()
         guard let window, let clip = enclosingScrollView?.contentView else { stopPreview(); return }
         if !trackingAreas.contains(tracking) { addTrackingArea(tracking) }
-        center.addObserver(self, selector: #selector(stopPreview), name: NSWindow.didResignKeyNotification, object: window)
-        // Stop decoding as soon as scrolling moves the grid under a stationary pointer.
         clip.postsBoundsChangedNotifications = true
-        center.addObserver(self, selector: #selector(stopPreview), name: NSView.boundsDidChangeNotification, object: clip)
+        previewObservers = [
+            center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
+                self?.stopPreview()
+            },
+            center.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
+                self?.stopPreview()
+            }
+        ]
     }
 
-    @objc func stopPreview() {
+    func stopPreview() {
         guard preview != nil else { return }
         preview?.stop()
         preview = nil
