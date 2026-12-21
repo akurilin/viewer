@@ -30,6 +30,7 @@ final class Detail: WindowSurface {
     private let photo = ZoomPhoto()
     private let extra = ExtraPlayer()
     private let playerView = AVPlayerView()
+    private var video: LoopingVideo?
     private var load: Task<NSImage?, Never>?
     private var observation: NSKeyValueObservation?
     private let decoder = PhotoDecoder()
@@ -94,7 +95,7 @@ final class Detail: WindowSurface {
         load?.cancel()
         load = nil
         observation = nil
-        playerView.player?.pause()
+        video = nil
         playerView.player = nil
         photo.animates = false
         photo.image = nil
@@ -121,13 +122,15 @@ final class Detail: WindowSurface {
         spinner.startAnimation(nil)
         if file.kind == .video {
             let item = AVPlayerItem(url: file.url)
-            let player = AVPlayer(playerItem: item)
-            playerView.player = player
+            let playback = LoopingVideo(item: item, muted: false)
+            video = playback
+            playerView.player = playback.player
             observation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
                 Task { @MainActor in
                     guard let self, self.playerView.player?.currentItem === item else { return }
                     if item.status != .unknown { self.spinner.stopAnimation(nil) }
                     if item.status == .failed {
+                        self.video = nil
                         self.playerView.player = nil
                         self.playerView.isHidden = true
                         self.spinner.startAnimation(nil)
@@ -137,7 +140,7 @@ final class Detail: WindowSurface {
                     }
                 }
             }
-            player.play()
+            playback.player.play()
         } else {
             // Present pixels immediately while the original decodes for zooming.
             if let placeholder {

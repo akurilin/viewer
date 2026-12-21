@@ -147,11 +147,10 @@ final class ExtraPlayer: Surface {
             guard generation == token else { return }
             guard let engine, let media = engine.media(engine.instance, file.path) else { failed(); return }
             defer { engine.releaseMedia(media) }
-            // Disable audio before decoding begins, leaving full-size playback unchanged.
-            if preview {
-                engine.addOption(media, ":no-audio")
-                engine.addOption(media, ":input-repeat=-1")
-            }
+            // VLC 3 treats negative repeat counts as zero. Its largest positive
+            // count keeps even short clips looping for the lifetime of the viewer.
+            engine.addOption(media, ":input-repeat=\(Int32.max)")
+            if preview { engine.addOption(media, ":no-audio") }
             guard let handle = engine.createPlayer(media) else { failed(); return }
             let canvas = NSView()
             output = canvas

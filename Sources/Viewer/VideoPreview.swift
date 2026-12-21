@@ -41,7 +41,7 @@ struct Scrub {
 // Only the hovered cell owns a player. Clicks still reach the collection view.
 final class VideoPreview: NSView {
     private let url: URL
-    private lazy var player = AVPlayer()
+    private var video: LoopingVideo?
     private let movie = AVPlayerLayer()
     private let timeline = Timeline()
     private var extra: ExtraPlayer?
@@ -76,10 +76,10 @@ final class VideoPreview: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     private func start() {
-        player.isMuted = true
-        movie.player = player
-        player.replaceCurrentItem(with: AVPlayerItem(url: url))
-        if !scrub.dragging { player.play() }
+        let playback = LoopingVideo(item: AVPlayerItem(url: url), muted: true)
+        video = playback
+        movie.player = playback.player
+        if !scrub.dragging { playback.player.play() }
         let clock = Timer(timeInterval: 1 / Self.updatesPerSecond, repeats: true) { [weak self] _ in self?.tick() }
         timer = clock
         RunLoop.main.add(clock, forMode: .common)
@@ -88,8 +88,7 @@ final class VideoPreview: NSView {
     func stop() {
         timer?.invalidate()
         timer = nil
-        movie.player?.pause()
-        movie.player?.replaceCurrentItem(with: nil)
+        video = nil
         movie.player = nil
         extra?.stop()
         removeFromSuperview()
@@ -121,9 +120,10 @@ final class VideoPreview: NSView {
             duration = times.duration
             elapsed = times.elapsed
         } else {
-            guard let item = player.currentItem else { return }
+            guard let item = video?.player.currentItem else { return }
             if item.status == .failed {
-                player.replaceCurrentItem(with: nil)
+                video = nil
+                movie.player = nil
                 let fallback = ExtraPlayer(preview: true)
                 extra = fallback
                 fallback.frame = bounds
@@ -143,20 +143,18 @@ final class VideoPreview: NSView {
         if paused != scrub.dragging {
             paused = scrub.dragging
             if let extra { extra.pausePreview(paused) }
-            else if paused { player.pause() }
-            else { player.play() }
+            else if paused { video?.player.pause() }
+            else { video?.player.play() }
         }
         guard !seeking else { return }
         if let seconds = scrub.takeSeek(duration: duration) {
             if let extra { extra.seekPreview(to: seconds) }
             else { seek(to: seconds) }
-        } else if !paused && elapsed >= duration && extra == nil {
-            seek(to: 0)
-            player.play()
         }
     }
 
     private func seek(to seconds: Double) {
+        guard let player = video?.player else { return }
         seeking = true
         let position = CMTime(seconds: seconds, preferredTimescale: 600)
         // Use a nearby frame while dragging, then land exactly when the button comes up.
