@@ -204,6 +204,14 @@ struct Place {
                 places.append(Place(title: title, icon: icon, url: url))
             }
         }
+        // Dropbox lives inside the hidden ~/Library on current versions of macOS, and in the
+        // home folder on older setups. Resolve the ~/Dropbox alias so Parent Folder works.
+        let home = manager.homeDirectoryForCurrentUser
+        if let dropbox = ["Library/CloudStorage/Dropbox", "Dropbox"]
+            .map({ home.appendingPathComponent($0, isDirectory: true).resolvingSymlinksInPath() })
+            .first(where: { manager.fileExists(atPath: $0.path) }) {
+            places.append(Place(title: "Dropbox", icon: "cloud", url: dropbox))
+        }
         places.append(Place(title: "Volumes", icon: "externaldrive", url: URL(fileURLWithPath: "/Volumes")))
         return places
     }()
