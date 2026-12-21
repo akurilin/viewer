@@ -11,6 +11,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     private let folderButton = Button("chevron.down", "Enclosing folders") {}
     private let count = label("", size: 12, color: .secondaryLabelColor)
     private let filter = Button("line.3.horizontal.decrease.circle", "Filter media") {}
+    private let subfolders = Button("square.stack.3d.up", "Include Subfolders (⇧⌘S)") {}
     private let sort = Button("arrow.up.arrow.down", "Sort by") {}
     private let slider = NSSlider(value: GridLayout.defaultSize, minValue: 84, maxValue: 340, target: nil, action: nil)
     private let grid = MediaGrid()
@@ -29,6 +30,8 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     private var folder: Folder?
     private var files = [Media]()
     private var options = DisplayOptions()
+    /// Show the media of every folder below this one in the same grid.
+    private var includeSubfolders = false { didSet { subfolders.active = includeSubfolders } }
     private var navigation = Navigation()
     private var scan: Task<(Folder, FolderMonitor?), Error>?
     private var monitor: FolderMonitor?
@@ -87,7 +90,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
-        [back, forward, up, folderButton, count, slider, filter, sort].forEach(header.addSubview)
+        [back, forward, up, folderButton, count, slider, subfolders, filter, sort].forEach(header.addSubview)
         [scroll, sidebar, header, toggle, open, empty, detail, spinner, notice].forEach(root.addSubview)
         [sidebar, header, toggle, open].forEach { $0.isHidden = true }
 
@@ -104,6 +107,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         forward.handler = { [weak self] in self?.navigate(.forward) }
         up.handler = { [weak self] in self?.parentFolder() }
         folderButton.handler = { [weak self] in self?.pathMenu() }
+        subfolders.handler = { [weak self] in self?.toggleSubfolders(nil) }
         sort.handler = { [weak self] in self?.sortMenu() }
         filter.handler = { [weak self] in self?.filterMenu() }
         detail.close.handler = { [weak self] in self?.dismissDetail() }
@@ -124,14 +128,15 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         for (index, button) in [back, forward, up].enumerated() {
             button.frame = CGRect(x: 31 * index, y: 12, width: 30, height: 32)
         }
-        slider.isHidden = w < 560
-        let trailing: CGFloat = slider.isHidden ? 96 : 210
+        slider.isHidden = w < 600
+        let trailing: CGFloat = slider.isHidden ? 134 : 248
         let available = max(40, w - trailing - 108)
         let titleWidth = min(available, folderButton.intrinsicContentSize.width + 16)
         folderButton.frame = CGRect(x: 101, y: 12, width: titleWidth, height: 32)
         count.frame = CGRect(x: 109 + titleWidth, y: 20, width: max(0, available - titleWidth - 8), height: 18)
         count.isHidden = count.frame.width < count.intrinsicContentSize.width
-        slider.frame = CGRect(x: w - 202, y: 18, width: 102, height: 20)
+        slider.frame = CGRect(x: w - 240, y: 18, width: 102, height: 20)
+        subfolders.frame = CGRect(x: w - 124, y: 12, width: 34, height: 32)
         filter.frame = CGRect(x: w - 86, y: 12, width: 34, height: 32)
         sort.frame = CGRect(x: w - 48, y: 12, width: 34, height: 32)
         scroll.frame = CGRect(x: left, y: Style.header, width: bounds.width - left, height: bounds.height - Style.header)
@@ -188,10 +193,10 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         grid.stopPreview()
         scan?.cancel()
         if let file { showBeforeListing(file) } else { spinner.startAnimation(nil) }
-        let task = Task.detached(priority: .userInitiated) {
+        let task = Task.detached(priority: .userInitiated) { [recursive = includeSubfolders] in
             let directory = url.standardizedFileURL
-            let monitor = FolderMonitor(directory)
-            return (try Folder.scan(directory), monitor)
+            let monitor = FolderMonitor(directory, recursive: recursive)
+            return (try Folder.scan(directory, recursive: recursive), monitor)
         }
         scan = task
         Task { [self] in
@@ -202,6 +207,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
             switch result {
             case .failure(let error):
                 alert(error.localizedDescription)
+                includeSubfolders = self.folder?.recursive ?? false
                 if opened != nil { restoreGrid() }
             case .success(let (folder, watcher)):
                 opened = file
@@ -263,8 +269,10 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         let task = Task.detached(priority: .userInitiated) { [options, opened] () -> ([Media], Int?)? in
             let sorted = options.apply(to: folder.files)
             if sorted == previous { return nil }
-            // Names are unique within a folder, and far cheaper to compare than URLs.
-            return (sorted, opened.flatMap { file in sorted.firstIndex { $0.name == file.name } })
+            // Names are far cheaper to compare than URLs, but can repeat across subfolders.
+            return (sorted, opened.flatMap { file in
+                sorted.firstIndex { $0.name == file.name && $0.url.standardizedFileURL == file.url.standardizedFileURL }
+            })
         }
         sorting = task
         Task {
@@ -298,7 +306,8 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
                 if let kind = options.kind {
                     empty.show("No \(kind.rawValue.lowercased())", "Choose All Media in the filter to see other files.")
                 } else {
-                    empty.show("No media here", "Explore a subfolder or open another folder.")
+                    empty.show("No media here", folder.recursive ? "The folders inside have no media either."
+                        : "Explore or include subfolders, or open another folder.")
                 }
             }
             view.needsLayout = true
@@ -327,6 +336,26 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         sidebarVisible.toggle()
         sidebar.isHidden = !sidebarVisible
         view.needsLayout = true
+    }
+
+    @objc func toggleSubfolders(_ sender: Any?) {
+        guard let folder, focused == nil else { return }
+        // Toggling again during a long scan cancels it.
+        includeSubfolders.toggle()
+        browse(folder.url, via: .reload)
+    }
+
+    func subfoldersItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "Include Subfolders", action: #selector(toggleSubfolders(_:)), keyEquivalent: "s")
+        item.keyEquivalentModifierMask = [.command, .shift]
+        item.target = self
+        return item
+    }
+
+    // Names can repeat across subfolders, so say where each file is: "Italy/Rome/IMG_0001.jpg".
+    private func title(for file: Media) -> String {
+        guard let folder, folder.recursive else { return file.name }
+        return folder.relativePath(of: file.url) ?? file.name
     }
 
     func navigate(_ move: Navigation.Move) {
@@ -435,7 +464,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         scroll.isHidden = true
         focused = index
         let file = files[index]
-        detail.show(file, index: index, total: files.count, placeholder: thumbnails.cached(file)?.image)
+        detail.show(file, title: title(for: file), index: index, total: files.count, placeholder: thumbnails.cached(file)?.image)
         detail.upcoming = upcoming(from: index)
         view.needsLayout = true
         view.window?.makeFirstResponder(nil)
@@ -494,7 +523,8 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
 
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
         let tile = collectionView.makeItem(withIdentifier: Tile.reuseID, for: indexPath) as! Tile
-        tile.bind(files[indexPath.item], queue: thumbnails)
+        let file = files[indexPath.item]
+        tile.bind(file, title: title(for: file), queue: thumbnails)
         return tile
     }
 
@@ -538,6 +568,9 @@ extension Browser: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(moveToTrash(_:)): return canChangeFiles && currentFile != nil
+        case #selector(toggleSubfolders(_:)):
+            menuItem.state = includeSubfolders ? .on : .off
+            return folder != nil && focused == nil
         case #selector(undoTrash(_:)): return canChangeFiles && !trashHistory.isEmpty
         default: return true
         }
@@ -590,7 +623,7 @@ extension Browser: NSMenuItemValidation {
                 trashHistory.removeLast()
                 notice.dismiss()
                 let file = entry.file
-                if folder?.url == file.url.deletingLastPathComponent(),
+                if folder?.relativePath(of: file.url) != nil,
                    folder?.files.contains(where: { $0.url == file.url }) == false {
                     folder?.files.append(file)
                 }

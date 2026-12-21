@@ -201,11 +201,11 @@ final class Detail: WindowSurface {
         next.isEnabled = index + 1 < total
     }
 
-    func show(_ file: Media, index: Int, total: Int, placeholder: CGImage?) {
+    func show(_ file: Media, title: String, index: Int, total: Int, placeholder: CGImage?) {
         stop()
         self.file = file
         isHidden = false
-        name.stringValue = file.name
+        name.stringValue = title
         updatePosition(index: index, total: total)
         message.isHidden = true
         zoom.image = symbol("plus.magnifyingglass")

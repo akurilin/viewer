@@ -77,7 +77,9 @@ enum Ordering: String, CaseIterable {
         case .type where lhs.fileExtension != rhs.fileExtension: return lhs.fileExtension < rhs.fileExtension
         default: break
         }
-        return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        let comparison = lhs.name.localizedStandardCompare(rhs.name)
+        // Subfolders often repeat camera names like IMG_0001. Keep those in a fixed order.
+        return comparison == .orderedSame ? lhs.url.path < rhs.url.path : comparison == .orderedAscending
     }
 }
 
@@ -98,15 +100,27 @@ struct DisplayOptions {
 
 struct Folder {
     let url: URL
+    /// Whether `files` also holds everything in the folders below. `directories` never does.
+    var recursive = false
     var directories = [URL]()
     var files = [Media]()
 
-    // Read only direct children, prefetching metadata without opening media.
-    static func scan(_ url: URL) throws -> Folder {
+    /// Path from this folder to one of its files, or nil for a file it wouldn't list.
+    /// Nested entries can come back under an alias, such as /private/var for /var.
+    func relativePath(of file: URL) -> String? {
+        let base = url.path == "/" ? "/" : url.path + "/"
+        let path = file.standardizedFileURL.path
+        guard path.hasPrefix(base) else { return nil }
+        let relative = String(path.dropFirst(base.count))
+        return recursive || !relative.contains("/") ? relative : nil
+    }
+
+    // Prefetch metadata without opening media.
+    static func scan(_ url: URL, recursive: Bool = false) throws -> Folder {
         let entries = try FileManager.default.contentsOfDirectory(
             at: url, includingPropertiesForKeys: Array(Media.keys), options: .skipsHiddenFiles
         )
-        var folder = Folder(url: url)
+        var folder = Folder(url: url, recursive: recursive)
         for entry in entries {
             try Task.checkCancellation()
             guard let info = try? entry.resourceValues(forKeys: Media.keys) else { continue }
@@ -120,7 +134,23 @@ struct Folder {
             }
         }
         folder.directories.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        if recursive {
+            for directory in folder.directories { try folder.addFiles(below: directory) }
+        }
         return folder
+    }
+
+    // Skips hidden folders and packages, and never follows links, so it can't loop.
+    // Folders that can't be read are left out instead of failing the rest.
+    private mutating func addFiles(below directory: URL) throws {
+        guard let entries = FileManager.default.enumerator(
+            at: directory, includingPropertiesForKeys: Array(Media.keys),
+            options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, _ in true }
+        ) else { return }
+        for case let entry as URL in entries {
+            try Task.checkCancellation()
+            if let info = try? entry.resourceValues(forKeys: Media.keys), let file = Media(entry, info) { files.append(file) }
+        }
     }
 }
 

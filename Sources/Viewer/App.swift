@@ -98,6 +98,7 @@ final class App: NSObject, NSApplicationDelegate {
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         let view = section("View")
         view.addItem(ActionItem("Toggle Sidebar", key: "s", handler: browser.toggleSidebar))
+        view.addItem(browser.subfoldersItem())
         view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
             .keyEquivalentModifierMask = [.control, .command]
         let go = section("Go")

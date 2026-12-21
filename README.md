@@ -1,6 +1,6 @@
 # Viewer
 
-A small native macOS media browser. Open a folder or drop one onto the window. Desktop, Downloads, Dropbox and other common locations are one click away in the sidebar. Viewer reads one level at a time, so opening a parent folder does not start scanning an entire drive.
+A small native macOS media browser. Open a folder or drop one onto the window. Desktop, Downloads, Dropbox and other common locations are one click away in the sidebar. Viewer reads one level at a time unless you include subfolders, so opening a parent folder does not start scanning an entire drive.
 
 ## Start Viewer
 
@@ -23,6 +23,8 @@ Run `./scripts/check.sh` to run tests and update the locally signed release with
 
 Videos loop automatically in the full-size viewer and in silent hover previews. Move the pointer off a thumbnail to stop its preview.
 
+To see everything below a folder in one grid, click the stack button in the toolbar or press **⇧⌘S**. Do it again to go back to just that folder. The setting stays on as you move between folders and is off at each launch. Hidden folders and packages, such as a Photos library, are skipped. While it is on, the viewer shows which subfolder each file is in.
+
 To open the same folder every time, browse to it and click **Set Starter Folder** at the bottom left of the sidebar. The same link takes you back to that folder, switches to a different one, or removes it. Opening a file or folder from Finder still goes straight there.
 
 Viewer watches the open folder for additions, removals, and renames. Updates keep your sort, filter, scroll position, and selection. An open photo or video stays open when other files change. If another app removes the open file, Viewer returns to the grid. Use ⌘R for a manual refresh on volumes that don't deliver change notifications.
@@ -38,6 +40,7 @@ Moving a file to Trash in Viewer advances to the next item, or the previous one 
 | Toggle sidebar | ⌘S |
 | Refresh folder | ⌘R |
 | Resize thumbnails | Toolbar slider |
+| Include or leave out subfolders | ⇧⌘S or the stack button at the upper right |
 | Sort and filter | Two menus at the upper right |
 | Preview a video silently | Hover over its thumbnail |
 | Jump or scrub in a preview | Hover over the bottom 20% to reveal the timeline. Click to jump or drag to scrub. Release to resume. |

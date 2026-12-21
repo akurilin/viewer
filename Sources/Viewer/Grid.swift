@@ -250,13 +250,13 @@ final class Tile: NSCollectionViewItem {
         }
     }
 
-    func bind(_ media: Media, queue: Thumbnails) {
+    func bind(_ media: Media, title: String, queue: Thumbnails) {
         stop()
         self.queue = queue
         file = media
-        view.toolTip = media.kind == .video ? nil : media.name
+        view.toolTip = media.kind == .video ? nil : title
         sizeBadge.stringValue = Preview.sizeText(media.size)
-        view.setAccessibilityLabel("\(media.name), \(sizeBadge.stringValue)")
+        view.setAccessibilityLabel("\(title), \(sizeBadge.stringValue)")
         picture.layer?.contents = nil
         missing.isHidden = true
         durationBadge.isHidden = media.kind != .video

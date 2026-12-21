@@ -92,6 +92,25 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.url.path))
     }
 
+    func testIncludeSubfolders() async throws {
+        let nested = root.appendingPathComponent("Italy/Rome", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try writePhoto("Photo 1.png")
+        try writePhoto("Italy/Photo 2.png")
+        try writePhoto("Italy/Rome/Photo 3.png")
+        browser.openURL(root)
+        try await waitFor("one folder") { self.count == 1 }
+
+        browser.toggleSubfolders(nil)
+        try await waitFor("all folders") { self.count == 3 }
+        XCTAssertEqual(tile(2)?.view.toolTip, "Italy/Rome/Photo 3.png")
+        try writePhoto("Italy/Rome/Photo 4.png")
+        try await waitFor("new file in a subfolder") { self.count == 4 }
+
+        browser.toggleSubfolders(nil)
+        try await waitFor("one folder again") { self.count == 1 }
+    }
+
     func testStarterFolderOpensAtLaunch() async throws {
         try writePhoto("Photo.png")
         browser.openURL(root)
