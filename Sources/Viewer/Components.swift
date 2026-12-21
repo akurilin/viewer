@@ -107,6 +107,56 @@ final class Button: NSButton {
     }
 }
 
+final class TrashNotice: Surface {
+    private static let lifetime: Duration = .seconds(7)
+    private let message = label("", weight: .medium)
+    let undo = NSButton(title: "Undo", target: nil, action: nil)
+    private let close = Button("xmark", "Dismiss") {}
+    private var timeout: Task<Void, Never>?
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(white: 0.19, alpha: 0.98).cgColor
+        layer?.cornerRadius = 12
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        undo.isBordered = false
+        undo.font = .systemFont(ofSize: 13, weight: .semibold)
+        undo.contentTintColor = Style.tint
+        undo.toolTip = "Undo Move to Trash (⌘Z)"
+        close.image = symbol("xmark", size: 10)
+        close.handler = { [weak self] in self?.dismiss() }
+        [message, undo, close].forEach(addSubview)
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        message.frame = CGRect(x: 16, y: 14, width: bounds.width - 116, height: 18)
+        undo.frame = CGRect(x: bounds.width - 96, y: 8, width: 54, height: 30)
+        close.frame = CGRect(x: bounds.width - 36, y: 9, width: 28, height: 28)
+    }
+
+    func show(_ name: String) {
+        message.stringValue = "Moved “\(name)” to Trash"
+        message.toolTip = message.stringValue
+        isHidden = false
+        timeout?.cancel()
+        timeout = Task { [weak self] in
+            do { try await Task.sleep(for: Self.lifetime) } catch { return }
+            self?.dismiss()
+        }
+    }
+
+    func dismiss() {
+        timeout?.cancel()
+        isHidden = true
+    }
+}
+
 final class DropSurface: WindowSurface {
     var open: ((URL) -> Void)?
     private func url(_ sender: NSDraggingInfo) -> URL? {

@@ -18,6 +18,11 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     private let scroll = NSScrollView()
     private let empty = EmptyState()
     private let detail = Detail()
+    private let notice = TrashNotice()
+    private var trashHistory = [TrashEntry]()
+    private var changingFiles = false {
+        didSet { notice.undo.isEnabled = !changingFiles }
+    }
     private let thumbnails = Thumbnails()
     private let spinner = NSProgressIndicator()
 
@@ -43,6 +48,14 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         grid.dataSource = self
         grid.delegate = self
         grid.show = { [weak self] in self?.showDetail($0) }
+        grid.trashMenu = { [weak self] file in
+            guard let self else { return nil }
+            let menu = NSMenu()
+            menu.addItem(self.trashItem(for: file))
+            return menu
+        }
+        notice.undo.target = self
+        notice.undo.action = #selector(undoTrash(_:))
         grid.autoresizingMask = [.width]
         scroll.documentView = grid
         scroll.drawsBackground = false
@@ -63,7 +76,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
         [back, forward, up, folderButton, count, slider, filter, sort].forEach(header.addSubview)
-        [scroll, sidebar, header, toggle, open, empty, detail, spinner].forEach(root.addSubview)
+        [scroll, sidebar, header, toggle, open, empty, detail, spinner, notice].forEach(root.addSubview)
         [sidebar, header, toggle, open].forEach { $0.isHidden = true }
 
         empty.button.handler = { [weak self] in self?.choose() }
@@ -107,6 +120,11 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         scroll.frame = CGRect(x: left, y: Style.header, width: bounds.width - left, height: bounds.height - Style.header)
         empty.frame = folder == nil ? bounds : scroll.frame
         detail.frame = bounds
+        let center = detail.isHidden ? scroll.frame.midX : bounds.midX
+        let bottomInset: CGFloat = detail.isHidden ? 24 : 90
+        let noticeSize = CGSize(width: 380, height: 46)
+        notice.frame = CGRect(x: center - noticeSize.width / 2, y: bounds.height - bottomInset - noticeSize.height,
+                              width: noticeSize.width, height: noticeSize.height)
         spinner.frame = CGRect(x: bounds.midX - 8, y: 20, width: 16, height: 16)
     }
 
@@ -141,10 +159,10 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         }
     }
 
-    private func alert(_ message: String) {
+    private func alert(_ message: String, title: String = "Couldn’t open item") {
         guard let window = view.window else { return }
         let alert = NSAlert()
-        alert.messageText = "Couldn’t open item"
+        alert.messageText = title
         alert.informativeText = message
         alert.beginSheetModal(for: window)
     }
@@ -175,7 +193,8 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
                     guard let self, let watcher, self.monitor === watcher else { return }
                     if self.folder?.directories != updated.directories { self.sidebar.update(updated) }
                     self.folder = updated
-                    self.refresh(live: true)
+                    // A local file move applies the latest snapshot when it finishes.
+                    if !self.changingFiles { self.refresh(live: true) }
                 }
                 thumbnails.cancelAll()
                 sidebar.update(folder)
@@ -325,6 +344,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         focused = index
         let file = files[index]
         detail.show(file, index: index, total: files.count, placeholder: thumbnails.cached(file)?.image)
+        view.needsLayout = true
         view.window?.makeFirstResponder(nil)
     }
 
@@ -337,6 +357,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         detail.stop()
         detail.isHidden = true
         scroll.isHidden = false
+        view.needsLayout = true
         focused = nil
         let path = IndexPath(item: index, section: 0)
         grid.selectionIndexPaths = [path]
@@ -347,6 +368,12 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     }
 
     func handleKey(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if modifiers == .command, event.specialKey == .delete || event.specialKey == .backspace {
+            // Holding Delete must never trash a sequence of neighboring photos.
+            if !event.isARepeat { moveToTrash(nil) }
+            return true
+        }
         guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
               let key = event.charactersIgnoringModifiers else { return false }
         if focused != nil {
@@ -378,6 +405,108 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
 
     func collectionView(_ collectionView: NSCollectionView, didEndDisplaying item: NSCollectionViewItem, forRepresentedObjectAt indexPath: IndexPath) {
         (item as? Tile)?.stop()
+    }
+}
+
+extension Browser: NSMenuItemValidation {
+    private var currentFile: Media? {
+        guard let index = focused ?? grid.selectionIndexPaths.first?.item,
+              files.indices.contains(index) else { return nil }
+        return files[index]
+    }
+
+    private var canChangeFiles: Bool {
+        !changingFiles && scan == nil && view.window?.attachedSheet == nil
+    }
+
+    func trashItem(for file: Media? = nil) -> NSMenuItem {
+        let backspace = String(UnicodeScalar(NSBackspaceCharacter)!)
+        let item = NSMenuItem(title: "Move to Trash", action: #selector(moveToTrash(_:)), keyEquivalent: backspace)
+        item.target = self
+        if let file {
+            item.image = symbol("trash")
+            item.representedObject = file
+        }
+        return item
+    }
+
+    func undoTrashItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "Undo Move to Trash", action: #selector(undoTrash(_:)), keyEquivalent: "z")
+        item.target = self
+        return item
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(moveToTrash(_:)): return canChangeFiles && currentFile != nil
+        case #selector(undoTrash(_:)): return canChangeFiles && !trashHistory.isEmpty
+        default: return true
+        }
+    }
+
+    @objc func moveToTrash(_ sender: NSMenuItem?) {
+        guard canChangeFiles, let file = currentFile else { return }
+        // A live refresh can reorder the grid while a context menu is open.
+        if let clicked = sender?.representedObject as? Media, clicked != file { return }
+        grid.stopPreview()
+        changingFiles = true
+        Task {
+            defer { finishFileChange() }
+            do {
+                let entry = try await TrashEntry.move(file)
+                if currentFile == file { advancePastSelection() }
+                folder?.files.removeAll { $0.url == file.url }
+                if let entry {
+                    trashHistory.append(entry)
+                    notice.show(file.name)
+                } else {
+                    notice.dismiss()
+                    alert("Use Finder to put the file back from Trash.", title: "Moved to Trash")
+                }
+            } catch {
+                alert(error.localizedDescription, title: "Couldn’t move “\(file.name)” to Trash")
+            }
+        }
+    }
+
+    // Keep culling in the same view, falling back to the previous item at the end.
+    private func advancePastSelection() {
+        guard let index = focused ?? grid.selectionIndexPaths.first?.item else { return }
+        let next = index + 1 < files.count ? index + 1 : index - 1
+        guard next >= 0 else { dismissDetail(); return }
+        if focused != nil {
+            showDetail(next)
+        } else {
+            grid.selectionIndexPaths = [IndexPath(item: next, section: 0)]
+        }
+    }
+
+    @objc func undoTrash(_ sender: Any?) {
+        guard canChangeFiles, let entry = trashHistory.last else { return }
+        changingFiles = true
+        Task {
+            defer { finishFileChange() }
+            do {
+                try await entry.restore()
+                trashHistory.removeLast()
+                notice.dismiss()
+                let file = entry.file
+                if folder?.url == file.url.deletingLastPathComponent(),
+                   folder?.files.contains(where: { $0.url == file.url }) == false {
+                    folder?.files.append(file)
+                }
+            } catch CocoaError.fileWriteFileExists {
+                alert("Rename the newer file in Finder, then press ⌘Z again. The original is still in Trash.",
+                      title: "“\(entry.file.name)” already exists")
+            } catch {
+                alert(error.localizedDescription, title: "Couldn’t restore “\(entry.file.name)”")
+            }
+        }
+    }
+
+    private func finishFileChange() {
+        changingFiles = false
+        refresh(live: true)
     }
 }
 

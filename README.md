@@ -23,7 +23,9 @@ Run `./scripts/check.sh` to run tests and update the locally signed release with
 
 Videos loop automatically in the full-size viewer and in silent hover previews. Move the pointer off a thumbnail to stop its preview.
 
-Viewer watches the open folder for additions, removals, and renames. Updates keep your sort, filter, scroll position, and selection. An open photo or video stays open when other files change. If the open file disappears, Viewer returns to the grid. Use ⌘R for a manual refresh on volumes that don't deliver change notifications.
+Viewer watches the open folder for additions, removals, and renames. Updates keep your sort, filter, scroll position, and selection. An open photo or video stays open when other files change. If another app removes the open file, Viewer returns to the grid. Use ⌘R for a manual refresh on volumes that don't deliver change notifications.
+
+Moving a file to Trash in Viewer advances to the next item, or the previous one at the end. Click **Undo** in the popup or press **⌘Z** to put the file back in its original folder. You can press ⌘Z repeatedly, even after the popup disappears. Undo history stays in memory until Viewer quits. After that, use Finder to recover files still in Trash.
 
 | Action | Control |
 | --- | --- |
@@ -38,6 +40,8 @@ Viewer watches the open folder for additions, removals, and renames. Updates kee
 | Preview a video silently | Hover over its thumbnail |
 | Jump or scrub in a preview | Hover over the bottom 20% to reveal the timeline. Click to jump or drag to scrub. Release to resume. |
 | Open an item | Double-click, Return or Space |
+| Move the selected or open item to Trash | ⌘Delete (Backspace), or right-click a thumbnail and choose Move to Trash |
+| Undo Move to Trash | ⌘Z or click Undo in the popup |
 | Previous or next item | ← or → |
 | Zoom a photo | Pinch, double-click or Z |
 | Play or pause | Space |

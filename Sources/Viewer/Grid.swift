@@ -70,6 +70,7 @@ final class GridLayout: NSCollectionViewLayout {
 
 final class MediaGrid: NSCollectionView {
     var show: ((Int) -> Void)?
+    var trashMenu: ((Media) -> NSMenu?)?
     private weak var hovered: Tile?
     private var preview: VideoPreview?
     private var previewObservers = [NSObjectProtocol]()
@@ -133,6 +134,16 @@ final class MediaGrid: NSCollectionView {
         if event.trackingArea === tracking {
             if preview?.dragging != true { stopPreview() }
         } else { super.mouseExited(with: event) }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let path = indexPathForItem(at: point), let tile = item(at: path) as? Tile,
+              let file = tile.file else { return nil }
+        stopPreview()
+        selectionIndexPaths = [path]
+        window?.makeFirstResponder(self)
+        return trashMenu?(file)
     }
 
     override func mouseDown(with event: NSEvent) {
