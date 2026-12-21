@@ -2,9 +2,13 @@
 
 A small native macOS media browser. Open a folder or drop one onto the window. Viewer reads one level at a time, so opening a parent folder does not start scanning an entire drive.
 
-## Run
+## Start Viewer
 
-On macOS 14 or newer with Xcode installed, run the following commands from the repository.
+In Finder, double-click **Viewer.app** in this folder. On a fresh checkout or after changing the code, double-click **Start Viewer.command**. It opens Terminal, builds the app if needed, and launches Viewer. Building requires macOS 14 or newer and Xcode.
+
+Press **⇧⌘G** to go directly to a folder. Type or paste a path like `~/Pictures` and press Return. Relative paths start from the current folder, or your home folder on the welcome screen.
+
+To build and run from Terminal, use the following commands.
 
 ```sh
 ./scripts/build.sh
@@ -18,7 +22,7 @@ The script produces a locally signed release build. You can also open `Package.s
 | Action | Control |
 | --- | --- |
 | Open a folder | ⌘O or drag a folder onto the window |
-| Jump to a path | Paste into the folder picker's path field and press Return |
+| Go to Folder | ⇧⌘G, then type or paste a path and press Return |
 | Back or forward | ⌘[ or ⌘] |
 | Parent folder | ⌘↑ or click the folder name to jump to any ancestor |
 | Toggle sidebar | ⌘S |

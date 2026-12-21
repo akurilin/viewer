@@ -3,6 +3,19 @@ import AppKit
 @testable import Viewer
 
 final class ViewerTests: XCTestCase {
+    func testFolderJumpPaths() {
+        let current = URL(fileURLWithPath: "/Media/Photos", isDirectory: true)
+        func path(_ input: String) -> String? {
+            FolderPicker.destination(input, from: current)?.path
+        }
+        XCTAssertNil(path(""))
+        XCTAssertEqual(path("/Volumes/Trip Photos\n"), "/Volumes/Trip Photos")
+        XCTAssertEqual(path("file:///Volumes/Trip%20Photos/"), "/Volumes/Trip Photos")
+        XCTAssertEqual(path("~/Pictures"), FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures").path)
+        XCTAssertEqual(path("../Clips"), "/Media/Clips")
+        XCTAssertEqual(path("Travel"), "/Media/Photos/Travel")
+    }
+
     func testFolderScanIsShallowAndSkipsHiddenAndUnrelatedFiles() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let manager = FileManager.default

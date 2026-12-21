@@ -3,6 +3,8 @@ import AppKit
 // NSOpenPanel persists the last directory as a security-scoped bookmark.
 // This sheet only keeps paths in memory and lists folders without thumbnailing.
 final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+    enum Mode { case browse, jump }
+    private let mode: Mode
     private let field = NSTextField()
     private let table = NSTableView()
     private let up = Button("arrow.up", "Enclosing folder") {}
@@ -12,7 +14,8 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
     private var job: Task<[URL], Error>?
     private let choose: (URL) -> Void
 
-    init(at directory: URL, choose: @escaping (URL) -> Void) {
+    init(at directory: URL, mode: Mode, choose: @escaping (URL) -> Void) {
+        self.mode = mode
         self.current = directory
         self.choose = choose
         super.init(nibName: nil, bundle: nil)
@@ -21,21 +24,46 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
     required init?(coder: NSCoder) { fatalError() }
 
     override func loadView() {
+        let jump = mode == .jump
         view = Surface(Style.panel)
-        view.frame = CGRect(x: 0, y: 0, width: 600, height: 430)
-        let title = label("Open Folder", size: 17, weight: .semibold)
+        view.frame = CGRect(x: 0, y: 0, width: 600, height: jump ? 146 : 430)
+        let title = label(jump ? "Go to Folder" : "Open Folder", size: 17, weight: .semibold)
         title.frame = CGRect(x: 22, y: 20, width: 200, height: 26)
-        up.frame = CGRect(x: 18, y: 53, width: 30, height: 28)
-        up.handler = { [weak self] in
-            guard let self else { return }
-            self.list(self.current.deletingLastPathComponent())
-        }
-        field.frame = CGRect(x: 56, y: 55, width: 524, height: 25)
+        let left: CGFloat = jump ? 20 : 56
+        field.frame = CGRect(x: left, y: 55, width: 580 - left, height: 25)
+        field.stringValue = current.path
         field.placeholderString = "Enter a folder path"
         field.bezelStyle = .roundedBezel
         field.delegate = self
         field.target = self
         field.action = #selector(goToPath)
+        let buttonY = view.bounds.height - 50
+        note.frame = CGRect(x: 20, y: buttonY + 7, width: 360, height: 20)
+        let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelPicker))
+        cancel.keyEquivalent = "\u{1b}"
+        cancel.frame = CGRect(x: 384, y: buttonY, width: 92, height: 32)
+        let open = NSButton(title: jump ? "Go" : "Open", target: self, action: #selector(accept))
+        open.keyEquivalent = "\r"
+        open.frame = CGRect(x: 482, y: buttonY, width: 96, height: 32)
+        [title, field, note, cancel, open].forEach(view.addSubview)
+        if !jump { addFolderList() }
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        if mode == .jump { focusPath() }
+    }
+
+    func focusPath() {
+        field.selectText(nil)
+    }
+
+    private func addFolderList() {
+        up.frame = CGRect(x: 18, y: 53, width: 30, height: 28)
+        up.handler = { [weak self] in
+            guard let self else { return }
+            self.list(self.current.deletingLastPathComponent())
+        }
         let places = Surface()
         places.frame = CGRect(x: 13, y: 99, width: 135, height: 262)
         for (index, place) in Place.all.enumerated() {
@@ -64,14 +92,7 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
         table.target = self
         table.doubleAction = #selector(enterSelected)
         scroll.documentView = table
-        note.frame = CGRect(x: 20, y: 387, width: 360, height: 20)
-        let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelPicker))
-        cancel.keyEquivalent = "\u{1b}"
-        cancel.frame = CGRect(x: 384, y: 380, width: 92, height: 32)
-        let open = NSButton(title: "Open", target: self, action: #selector(accept))
-        open.keyEquivalent = "\r"
-        open.frame = CGRect(x: 482, y: 380, width: 96, height: 32)
-        [title, up, field, places, scroll, note, cancel, open].forEach(view.addSubview)
+        [up, places, scroll].forEach(view.addSubview)
         list(current)
     }
 
@@ -126,8 +147,28 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
     }
 
     @objc private func goToPath() {
-        if field.stringValue == current.path { accept() }
-        else { list(URL(fileURLWithPath: (field.stringValue as NSString).expandingTildeInPath, isDirectory: true)) }
+        guard let destination = Self.destination(field.stringValue, from: current) else {
+            note.stringValue = "Enter a folder path."
+            focusPath()
+            return
+        }
+        if mode == .jump {
+            cancelPicker()
+            choose(destination)
+        } else if field.stringValue == current.path {
+            accept()
+        } else {
+            list(destination)
+        }
+    }
+
+    // Resolve relative paths against the folder on screen, independent of how Viewer started.
+    nonisolated static func destination(_ input: String, from current: URL) -> URL? {
+        let path = input.trimmingCharacters(in: .newlines)
+        guard !path.isEmpty else { return nil }
+        if path.hasPrefix("file://"), let url = URL(string: path) { return url.standardizedFileURL }
+        let expanded = (path as NSString).expandingTildeInPath
+        return URL(fileURLWithPath: expanded, isDirectory: true, relativeTo: current).absoluteURL.standardizedFileURL
     }
 
     @objc private func enterSelected() {
@@ -140,7 +181,7 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
     }
 
     @objc private func accept() {
-        guard field.stringValue == current.path else { goToPath(); return }
+        guard mode == .browse, field.stringValue == current.path else { goToPath(); return }
         let target = subfolders.indices.contains(table.selectedRow) ? subfolders[table.selectedRow] : current
         cancelPicker()
         choose(target)

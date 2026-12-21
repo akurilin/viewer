@@ -110,9 +110,21 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     }
 
     @objc func choose() {
+        presentPicker(.browse)
+    }
+
+    func goToFolder() {
+        if let picker = presentedViewControllers?.first as? FolderPicker {
+            picker.focusPath()
+        } else {
+            presentPicker(.jump)
+        }
+    }
+
+    private func presentPicker(_ mode: FolderPicker.Mode) {
         guard view.window?.attachedSheet == nil else { return }
         let start = folder?.url ?? FileManager.default.homeDirectoryForCurrentUser
-        presentAsSheet(FolderPicker(at: start) { [weak self] in self?.browse($0) })
+        presentAsSheet(FolderPicker(at: start, mode: mode) { [weak self] in self?.browse($0) })
     }
 
     func openURL(_ url: URL) {

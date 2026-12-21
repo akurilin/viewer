@@ -82,6 +82,10 @@ final class App: NSObject, NSApplicationDelegate {
         go.addItem(ActionItem("Back", key: "[") { [browser] in browser.navigate(.back) })
         go.addItem(ActionItem("Forward", key: "]") { [browser] in browser.navigate(.forward) })
         go.addItem(ActionItem("Enclosing Folder", key: "\u{F700}", handler: browser.parentFolder))
+        go.addItem(.separator())
+        let jump = ActionItem("Go to Folder…", key: "g", handler: browser.goToFolder)
+        jump.keyEquivalentModifierMask = [.command, .shift]
+        go.addItem(jump)
         NSApp.mainMenu = bar
     }
 }

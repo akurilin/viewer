@@ -11,3 +11,8 @@ if [[ -e Resources/Viewer.icns ]]; then
     cp Resources/{Viewer.icns,Landscape.png} "$app/Contents/Resources/"
 fi
 codesign --force --sign - "$app"
+
+# Put a clickable app beside the launcher for everyday use without Terminal.
+if [[ ! -e Viewer.app && ! -L Viewer.app ]]; then
+    ln -s "$app" Viewer.app
+fi
