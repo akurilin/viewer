@@ -18,7 +18,7 @@ final class ZoomPhoto: NSImageView {
     }
 }
 
-final class Detail: Surface {
+final class Detail: WindowSurface {
     let close = Button("square.grid.2x2", "Return to grid (Esc)") {}
     let previous = Button("chevron.left", "Previous (←)") {}
     let next = Button("chevron.right", "Next (→)") {}

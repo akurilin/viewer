@@ -31,6 +31,8 @@ enum ExtraFrame {
 private final class VLC {
     typealias Handle = UnsafeMutableRawPointer
     typealias Command = @convention(c) (Handle) -> Void
+    typealias Option = @convention(c) (Handle, UnsafePointer<CChar>) -> Void
+    typealias SetPause = @convention(c) (Handle, Int32) -> Void
     typealias Status = @convention(c) (Handle) -> Int32
     typealias Time = @convention(c) (Handle) -> Int64
     typealias Create = @convention(c) (Int32, UnsafePointer<UnsafePointer<CChar>?>) -> Handle?
@@ -40,6 +42,8 @@ private final class VLC {
     let media: @convention(c) (Handle, UnsafePointer<CChar>) -> Handle?
     let createPlayer: @convention(c) (Handle) -> Handle?
     let releaseMedia: Command
+    let addOption: Option
+    let setPause: SetPause
     let attach: @convention(c) (Handle, Handle) -> Void
     let play: Status
     let pause: Command
@@ -62,6 +66,8 @@ private final class VLC {
               let media = bind("media_new_path", (@convention(c) (Handle, UnsafePointer<CChar>) -> Handle?).self),
               let createPlayer = bind("media_player_new_from_media", (@convention(c) (Handle) -> Handle?).self),
               let releaseMedia = bind("media_release", Command.self),
+              let addOption = bind("media_add_option", Option.self),
+              let setPause = bind("media_player_set_pause", SetPause.self),
               let attach = bind("media_player_set_nsobject", (@convention(c) (Handle, Handle) -> Void).self),
               let play = bind("media_player_play", Status.self),
               let pause = bind("media_player_pause", Command.self),
@@ -83,6 +89,8 @@ private final class VLC {
         self.media = media
         self.createPlayer = createPlayer
         self.releaseMedia = releaseMedia
+        self.addOption = addOption
+        self.setPause = setPause
         self.attach = attach
         self.play = play
         self.pause = pause
@@ -105,10 +113,13 @@ final class ExtraPlayer: Surface {
     private var player: VLC.Handle?
     private var generation = UUID()
     private var failed: (() -> Void)?
+    private let preview: Bool
 
-    init() {
+    init(preview: Bool = false) {
+        self.preview = preview
         super.init(frame: .zero)
         isHidden = true
+        guard !preview else { return }
         slider.target = self
         slider.action = #selector(seek)
         play.handler = { [weak self] in self?.toggle() }
@@ -120,8 +131,9 @@ final class ExtraPlayer: Surface {
 
     override func layout() {
         super.layout()
-        let y = bounds.height - 44
+        let y = preview ? bounds.height : bounds.height - 44
         output?.frame = CGRect(x: 0, y: 0, width: bounds.width, height: y)
+        guard !preview else { return }
         play.frame = CGRect(x: 15, y: y + 3, width: 34, height: 32)
         slider.frame = CGRect(x: 60, y: y + 9, width: bounds.width - 215, height: 20)
         time.frame = CGRect(x: bounds.width - 150, y: y + 11, width: 127, height: 18)
@@ -135,6 +147,11 @@ final class ExtraPlayer: Surface {
             guard generation == token else { return }
             guard let engine, let media = engine.media(engine.instance, file.path) else { failed(); return }
             defer { engine.releaseMedia(media) }
+            // Disable audio before decoding begins, leaving full-size playback unchanged.
+            if preview {
+                engine.addOption(media, ":no-audio")
+                engine.addOption(media, ":input-repeat=-1")
+            }
             guard let handle = engine.createPlayer(media) else { failed(); return }
             let canvas = NSView()
             output = canvas
@@ -146,8 +163,26 @@ final class ExtraPlayer: Surface {
             guard engine.play(handle) == 0 else { stop(); failed(); return }
             isHidden = false
             ready()
+            guard !preview else { return }
             timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.update() }
         }
+    }
+
+    // The grid supplies its own timeline and clock for silent previews.
+    func previewTimes() -> (elapsed: Double, duration: Double)? {
+        guard let player, let engine = VLC.shared else { return nil }
+        let state = State(rawValue: engine.state(player))
+        if state == .error { failed?(); stop(); return nil }
+        guard state == .playing || state == .paused else { return nil }
+        return (max(0, Double(engine.time(player)) / 1000), Double(engine.length(player)) / 1000)
+    }
+
+    func seekPreview(to seconds: Double) {
+        if let player { VLC.shared?.seek(player, Int64(seconds * 1000)) }
+    }
+
+    func pausePreview(_ paused: Bool) {
+        if let player { VLC.shared?.setPause(player, paused ? 1 : 0) }
     }
 
     private func update() {

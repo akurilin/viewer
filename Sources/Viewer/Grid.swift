@@ -70,13 +70,84 @@ final class GridLayout: NSCollectionViewLayout {
 
 final class MediaGrid: NSCollectionView {
     var show: ((Int) -> Void)?
+    private weak var hovered: Tile?
+    private var preview: VideoPreview?
+    private lazy var tracking = NSTrackingArea(rect: .zero,
+        options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved],
+        owner: self, userInfo: nil)
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+        guard let window, let clip = enclosingScrollView?.contentView else { stopPreview(); return }
+        if !trackingAreas.contains(tracking) { addTrackingArea(tracking) }
+        center.addObserver(self, selector: #selector(stopPreview), name: NSWindow.didResignKeyNotification, object: window)
+        // Stop decoding as soon as scrolling moves the grid under a stationary pointer.
+        clip.postsBoundsChangedNotifications = true
+        center.addObserver(self, selector: #selector(stopPreview), name: NSView.boundsDidChangeNotification, object: clip)
+    }
+
+    @objc func stopPreview() {
+        guard preview != nil else { return }
+        preview?.stop()
+        preview = nil
+        hovered = nil
+    }
+
+    func endHoverIfNeeded(for tile: Tile) {
+        if hovered === tile { stopPreview() }
+    }
+
+    private func track(_ event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard !isHiddenOrHasHiddenAncestor, visibleRect.contains(point),
+              let path = indexPathForItem(at: point), let tile = item(at: path) as? Tile,
+              let file = tile.file, file.kind == .video else { stopPreview(); return }
+        if hovered !== tile {
+            stopPreview()
+            hovered = tile
+            preview = VideoPreview(url: file.url, in: tile.picture)
+        }
+        preview?.move(tile.picture.convert(point, from: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        if event.trackingArea === tracking { track(event) } else { super.mouseEntered(with: event) }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        track(event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if event.trackingArea === tracking {
+            if preview?.dragging != true { stopPreview() }
+        } else { super.mouseExited(with: event) }
+    }
+
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2, let path = indexPathForItem(at: convert(event.locationInWindow, from: nil)) {
             show?(path.item)
         } else {
-            super.mouseDown(with: event)
+            track(event)
+            if preview?.press() != true { super.mouseDown(with: event) }
         }
     }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let preview, preview.dragging else { super.mouseDragged(with: event); return }
+        preview.move(preview.convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let preview, preview.dragging else { super.mouseUp(with: event); return }
+        preview.move(preview.convert(event.locationInWindow, from: nil))
+        preview.release()
+        track(event)
+    }
+
     override func keyDown(with event: NSEvent) {
         if [" ", "\r"].contains(event.charactersIgnoringModifiers), let path = selectionIndexPaths.first {
             show?(path.item)
@@ -88,12 +159,12 @@ final class MediaGrid: NSCollectionView {
 
 final class Tile: NSCollectionViewItem {
     static let reuseID = NSUserInterfaceItemIdentifier("media")
-    private let picture = NSView()
+    let picture = NSView()
     private let badge = NSTextField(labelWithString: "")
     private let missing = NSImageView()
     private weak var queue: Thumbnails?
     private var request: UUID?
-    private var file: Media?
+    private(set) var file: Media?
 
     override func loadView() {
         view = NSView()
@@ -136,7 +207,7 @@ final class Tile: NSCollectionViewItem {
         stop()
         self.queue = queue
         file = media
-        view.toolTip = media.name
+        view.toolTip = media.kind == .video ? nil : media.name
         view.setAccessibilityLabel(media.name)
         picture.layer?.contents = nil
         missing.isHidden = true
@@ -158,6 +229,7 @@ final class Tile: NSCollectionViewItem {
     }
 
     func stop() {
+        (collectionView as? MediaGrid)?.endHoverIfNeeded(for: self)
         if let request { queue?.cancel(request) }
         request = nil
     }

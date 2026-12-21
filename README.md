@@ -29,6 +29,8 @@ The script produces a locally signed release build. You can also open `Package.s
 | Refresh folder | ⌘R |
 | Resize thumbnails | Toolbar slider |
 | Sort and filter | Two menus at the upper right |
+| Preview a video silently | Hover over its thumbnail |
+| Jump or scrub in a preview | Hover over the bottom 20% to reveal the timeline. Click to jump or drag to scrub. Release to resume. |
 | Open an item | Double-click, Return or Space |
 | Previous or next item | ← or → |
 | Zoom a photo | Pinch, double-click or Z |

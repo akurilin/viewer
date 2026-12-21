@@ -19,6 +19,43 @@ class Surface: NSView {
     }
 }
 
+// The transparent title bar extends into our content. Let its empty regions
+// start a native drag on the activating click, while controls handle their own clicks.
+class WindowSurface: Surface {
+    private var dragAnchor: NSPoint?
+
+    private func inHeader(_ event: NSEvent) -> Bool {
+        convert(event.locationInWindow, from: nil).y < Style.header
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        event.map(inHeader) ?? false
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        dragAnchor = nil
+        guard inHeader(event), let window else { super.mouseDown(with: event); return }
+        if event.clickCount == 2 { window.performZoom(nil); return }
+        dragAnchor = event.locationInWindow
+        window.performDrag(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        // If AppKit leaves this drag with the content view, keep the original grab point.
+        guard let dragAnchor, let window, !window.styleMask.contains(.fullScreen) else {
+            super.mouseDragged(with: event)
+            return
+        }
+        let pointer = window.convertPoint(toScreen: event.locationInWindow)
+        window.setFrameOrigin(NSPoint(x: pointer.x - dragAnchor.x, y: pointer.y - dragAnchor.y))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        dragAnchor = nil
+        super.mouseUp(with: event)
+    }
+}
+
 func symbol(_ name: String, size: CGFloat = 14) -> NSImage? {
     NSImage(systemSymbolName: name, accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: size, weight: .medium))
@@ -70,7 +107,7 @@ final class Button: NSButton {
     }
 }
 
-final class DropSurface: Surface {
+final class DropSurface: WindowSurface {
     var open: ((URL) -> Void)?
     private func url(_ sender: NSDraggingInfo) -> URL? {
         (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first
@@ -90,7 +127,7 @@ final class DropSurface: Surface {
     }
 }
 
-final class EmptyState: Surface {
+final class EmptyState: WindowSurface {
     let art = NSImageView()
     let title = label("", size: 24, weight: .semibold)
     let note = label("", size: 14, color: .secondaryLabelColor)
@@ -135,7 +172,7 @@ final class EmptyState: Surface {
     }
 }
 
-final class Sidebar: Surface, NSTableViewDataSource, NSTableViewDelegate {
+final class Sidebar: WindowSurface, NSTableViewDataSource, NSTableViewDelegate {
     private let table = NSTableView()
     private let scroll = NSScrollView()
     private let privacy = label("Private browsing", size: 12, color: .secondaryLabelColor)

@@ -3,6 +3,39 @@ import AppKit
 @testable import Viewer
 
 final class ViewerTests: XCTestCase {
+    func testScrubbingRequiresPressInBottomFifth() {
+        let bounds = CGRect(x: 0, y: 0, width: 200, height: 200)
+        var scrub = Scrub()
+        scrub.move(CGPoint(x: 100, y: 41), in: bounds)
+        XCTAssertNil(scrub.target)
+        XCTAssertFalse(scrub.press())
+        scrub.move(CGPoint(x: 100, y: 40), in: bounds)
+        XCTAssertEqual(scrub.target, 0.5)
+        XCTAssertNil(scrub.takeSeek(duration: 30))
+        XCTAssertTrue(scrub.press())
+        XCTAssertNil(scrub.takeSeek(duration: .nan))
+        XCTAssertEqual(scrub.takeSeek(duration: 30), 15)
+        scrub.release()
+        scrub.move(CGPoint(x: 160, y: 12), in: bounds)
+        XCTAssertNil(scrub.takeSeek(duration: 30))
+    }
+
+    func testScrubTracksLatestDragAndClampsBothEnds() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 90, height: 90)
+        var scrub = Scrub()
+        scrub.move(CGPoint(x: 20, y: 5), in: bounds)
+        XCTAssertTrue(scrub.press())
+        scrub.move(CGPoint(x: 60, y: 80), in: bounds)
+        scrub.move(CGPoint(x: 115, y: 110), in: bounds)
+        let end = try XCTUnwrap(scrub.takeSeek(duration: 10))
+        XCTAssertGreaterThan(end, 9.95)
+        XCTAssertLessThan(end, 10)
+        scrub.move(CGPoint(x: -5, y: -5), in: bounds)
+        scrub.release()
+        XCTAssertEqual(scrub.takeSeek(duration: 10), 0)
+        XCTAssertNil(scrub.takeSeek(duration: 10))
+    }
+
     func testFolderJumpPaths() {
         let current = URL(fileURLWithPath: "/Media/Photos", isDirectory: true)
         func path(_ input: String) -> String? {

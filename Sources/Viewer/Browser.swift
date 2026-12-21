@@ -2,7 +2,7 @@ import AppKit
 
 final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionViewDelegate {
     private let sidebar = Sidebar()
-    private let header = Surface(Style.canvas)
+    private let header = WindowSurface(Style.canvas)
     private let toggle = Button("sidebar.left", "Toggle Sidebar (⌘S)") {}
     private let open = Button("folder.badge.plus", "Open Folder (⌘O)") {}
     private let back = Button("chevron.left", "Back (⌘[)") {}
@@ -123,6 +123,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
 
     private func presentPicker(_ mode: FolderPicker.Mode) {
         guard view.window?.attachedSheet == nil else { return }
+        grid.stopPreview()
         let start = folder?.url ?? FileManager.default.homeDirectoryForCurrentUser
         presentAsSheet(FolderPicker(at: start, mode: mode) { [weak self] in self?.browse($0) })
     }
@@ -148,6 +149,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     }
 
     private func browse(_ url: URL, via move: Navigation.Move = .open, reveal: URL? = nil) {
+        grid.stopPreview()
         scan?.cancel()
         spinner.startAnimation(nil)
         let task = Task.detached(priority: .userInitiated) { try Folder.scan(url.standardizedFileURL) }
@@ -187,6 +189,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
             let sorted = await task.value
             guard !task.isCancelled else { return }
             dismissDetail()
+            grid.stopPreview()
             files = sorted
             count.stringValue = "\(files.count.formatted()) \(files.count == 1 ? "item" : "items")"
             filter.active = options.kind != nil
@@ -283,6 +286,8 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
 
     private func showDetail(_ index: Int) {
         guard files.indices.contains(index) else { return }
+        grid.stopPreview()
+        scroll.isHidden = true
         focused = index
         detail.show(files[index], index: index, total: files.count)
         view.window?.makeFirstResponder(nil)
@@ -296,6 +301,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         guard let index = focused else { return }
         detail.stop()
         detail.isHidden = true
+        scroll.isHidden = false
         focused = nil
         let path = IndexPath(item: index, section: 0)
         grid.selectionIndexPaths = [path]
