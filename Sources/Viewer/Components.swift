@@ -222,6 +222,7 @@ final class Sidebar: WindowSurface, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func update(_ folder: Folder) {
+        let changedFolder = current != folder.url
         current = folder.url
         rows = [Row(title: "Places")]
         rows += Place.all.map { Row(title: $0.title, icon: $0.icon, url: $0.url) }
@@ -229,7 +230,7 @@ final class Sidebar: WindowSurface, NSTableViewDataSource, NSTableViewDelegate {
         if folder.directories.isEmpty { rows.append(Row(title: "No subfolders", icon: "minus")) }
         rows += folder.directories.map { Row(title: $0.lastPathComponent, icon: "folder", url: $0) }
         table.reloadData()
-        table.scrollRowToVisible(0)
+        if changedFolder { table.scrollRowToVisible(0) }
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }

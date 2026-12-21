@@ -102,13 +102,17 @@ final class Detail: WindowSurface {
         spinner.stopAnimation(nil)
     }
 
+    func updatePosition(index: Int, total: Int) {
+        counter.stringValue = "\(index + 1) / \(total)"
+        previous.isEnabled = index > 0
+        next.isEnabled = index + 1 < total
+    }
+
     func show(_ file: Media, index: Int, total: Int, placeholder: CGImage?) {
         stop()
         isHidden = false
         name.stringValue = file.name
-        counter.stringValue = "\(index + 1) / \(total)"
-        previous.isEnabled = index > 0
-        next.isEnabled = index + 1 < total
+        updatePosition(index: index, total: total)
         message.isHidden = true
         zoom.image = symbol("plus.magnifyingglass")
         zoom.isHidden = file.kind == .video

@@ -21,6 +21,8 @@ Run `./scripts/check.sh` to run tests and update the locally signed release with
 
 ## Browse
 
+Viewer watches the open folder for additions, removals, and renames. Updates keep your sort, filter, scroll position, and selection. An open photo or video stays open when other files change. If the open file disappears, Viewer returns to the grid. Use ⌘R for a manual refresh on volumes that don't deliver change notifications.
+
 | Action | Control |
 | --- | --- |
 | Open a folder | ⌘O or drag a folder onto the window |

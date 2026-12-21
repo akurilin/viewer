@@ -25,8 +25,9 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     private var files = [Media]()
     private var options = DisplayOptions()
     private var navigation = Navigation()
-    private var scan: Task<Folder, Error>?
-    private var sorting: Task<[Media], Never>?
+    private var scan: Task<(Folder, FolderMonitor?), Error>?
+    private var monitor: FolderMonitor?
+    private var sorting: Task<[Media]?, Never>?
     private var focused: Int?
     private var sidebarVisible = true
 
@@ -152,18 +153,30 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         grid.stopPreview()
         scan?.cancel()
         spinner.startAnimation(nil)
-        let task = Task.detached(priority: .userInitiated) { try Folder.scan(url.standardizedFileURL) }
+        let task = Task.detached(priority: .userInitiated) {
+            let directory = url.standardizedFileURL
+            let monitor = FolderMonitor(directory)
+            return (try Folder.scan(directory), monitor)
+        }
         scan = task
-        Task {
+        Task { [self] in
             let result = await task.result
             guard !task.isCancelled else { return }
+            scan = nil
             spinner.stopAnimation(nil)
             switch result {
             case .failure(let error): alert(error.localizedDescription)
-            case .success(let folder):
+            case .success(let (folder, watcher)):
                 dismissDetail()
                 navigation.visit(folder.url, via: move)
                 self.folder = folder
+                monitor = watcher
+                watcher?.start { [weak self, weak watcher] updated in
+                    guard let self, let watcher, self.monitor === watcher else { return }
+                    if self.folder?.directories != updated.directories { self.sidebar.update(updated) }
+                    self.folder = updated
+                    self.refresh(live: true)
+                }
                 thumbnails.cancelAll()
                 sidebar.update(folder)
                 sidebar.isHidden = !sidebarVisible
@@ -180,15 +193,28 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         }
     }
 
-    private func refresh(reveal: URL? = nil) {
+    private func refresh(reveal: URL? = nil, live: Bool = false) {
         guard let folder else { return }
         sorting?.cancel()
-        let task = Task.detached(priority: .userInitiated) { [options] in options.apply(to: folder.files) }
+        // Downloads also receives unrelated files. Compare the filtered results off
+        // the main thread so those events never disturb the grid or a hover preview.
+        let previous = live ? files : nil
+        let task = Task.detached(priority: .userInitiated) { [options] () -> [Media]? in
+            let sorted = options.apply(to: folder.files)
+            return sorted == previous ? nil : sorted
+        }
         sorting = task
         Task {
-            let sorted = await task.value
-            guard !task.isCancelled else { return }
-            dismissDetail()
+            guard let sorted = await task.value, !task.isCancelled else { return }
+            // Track the open item by URL so an insertion before it never restarts playback.
+            if live, let focused, let index = sorted.firstIndex(where: { $0.url == files[focused].url }) {
+                self.focused = index
+                detail.updatePosition(index: index, total: sorted.count)
+            } else {
+                dismissDetail()
+            }
+            let selection = grid.selectionIndexPaths.first.map { files[$0.item].url }
+            let origin = scroll.contentView.bounds.origin
             grid.stopPreview()
             files = sorted
             count.stringValue = "\(files.count.formatted()) \(files.count == 1 ? "item" : "items")"
@@ -205,8 +231,16 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
             view.layoutSubtreeIfNeeded()
             grid.deselectAll(nil)
             grid.reloadData()
-            grid.scroll(.zero)
-            view.window?.makeFirstResponder(grid)
+            if live {
+                grid.layoutSubtreeIfNeeded()
+                grid.scroll(origin)
+                if let selection, let index = files.firstIndex(where: { $0.url == selection }) {
+                    grid.selectionIndexPaths = [IndexPath(item: index, section: 0)]
+                }
+            } else {
+                grid.scroll(.zero)
+                view.window?.makeFirstResponder(grid)
+            }
             if let reveal, let index = files.firstIndex(where: { $0.url.standardizedFileURL == reveal.standardizedFileURL }) {
                 showDetail(index)
             }
