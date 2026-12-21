@@ -1,0 +1,172 @@
+import AppKit
+import AVKit
+import XCTest
+@testable import Viewer
+
+/// The core scenarios, driven through the real browser against a temporary folder.
+/// The window is never ordered on screen. See AGENTS.md before adding to these.
+@MainActor
+final class EndToEndTests: XCTestCase {
+    private var root: URL!
+    private var browser: Browser!
+    private var window: NSWindow!
+    private var defaults: UserDefaults!
+    private let suite = "ViewerTests-\(UUID())"
+
+    override func setUp() async throws {
+        _ = NSApplication.shared
+        root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        // Never touch the preferences of the real app.
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        launch()
+    }
+
+    override func tearDown() async throws {
+        window.contentViewController = nil
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    func testBrowseAFolder() async throws {
+        for index in 1...100 { try writePhoto("Photo \(index).png") }
+        browser.openURL(root)
+        try await waitFor("thumbnails") { self.count == 100 && self.tile(0)?.picture.layer?.contents != nil }
+        XCTAssertEqual(tile(0)?.file?.name, "Photo 1.png")
+
+        grid.scroll(CGPoint(x: 0, y: grid.bounds.height))
+        grid.layoutSubtreeIfNeeded()
+        XCTAssertEqual(tile(99)?.file?.name, "Photo 100.png")
+
+        // The grid follows changes made in Finder.
+        try writePhoto("Photo 101.png")
+        try await waitFor("new file") { self.count == 101 }
+    }
+
+    func testOpenAPhotoAndStepToTheNext() async throws {
+        for index in 1...3 { try writePhoto("Photo \(index).png", width: 100 * index) }
+        browser.openURL(root.appendingPathComponent("Photo 1.png"))
+        XCTAssertFalse(detail.isHidden)
+        let photo = try XCTUnwrap(detail.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? ZoomPhoto }.first)
+        try await waitFor("photo and its folder") { photo.imageSize?.width == 100 && self.count == 3 }
+
+        try press("\u{F703}") // Right arrow
+        try await waitFor("next photo") { photo.imageSize?.width == 200 }
+        try press("\u{1B}") // Escape
+        XCTAssertTrue(detail.isHidden)
+        XCTAssertEqual(grid.selectionIndexPaths.first?.item, 1)
+    }
+
+    func testPlayAVideoFullSizeAndOnHover() async throws {
+        let url = root.appendingPathComponent("Clip.mov")
+        try await writeClip(to: url)
+        browser.openURL(root)
+        try await waitFor("video thumbnail") { self.tile(0)?.picture.layer?.contents != nil }
+
+        let hover = VideoPreview(url: url, in: try XCTUnwrap(tile(0)).picture)
+        let layer = try XCTUnwrap(hover.layer?.sublayers?.compactMap { $0 as? AVPlayerLayer }.first)
+        try await waitFor("hover playback") { (layer.player?.currentTime().seconds ?? 0) > 0 }
+        XCTAssertEqual(layer.player?.isMuted, true)
+        hover.stop()
+
+        grid.show?(0)
+        let player = try XCTUnwrap(detail.subviews.compactMap { ($0 as? AVPlayerView)?.player }.first)
+        try await waitFor("full-size playback") { player.currentTime().seconds > 0 }
+        try press(" ")
+        XCTAssertEqual(player.rate, 0)
+    }
+
+    func testMoveToTrashAndUndo() async throws {
+        for index in 1...2 { try writePhoto("Viewer-test-\(index)-\(suite).png") }
+        browser.openURL(root)
+        try await waitFor("thumbnails") { self.count == 2 }
+        let file = try XCTUnwrap(tile(0)?.file)
+
+        grid.selectionIndexPaths = [IndexPath(item: 0, section: 0)]
+        try press("\u{7F}", .command)
+        try await waitFor("removal") { self.count == 1 }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.url.path))
+
+        browser.undoTrash(nil)
+        try await waitFor("undo") { self.count == 2 }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.url.path))
+    }
+
+    func testStarterFolderOpensAtLaunch() async throws {
+        try writePhoto("Photo.png")
+        browser.openURL(root)
+        try await waitFor("folder") { self.count == 1 }
+        browser.starterMenu().performActionForItem(at: 0) // Make this my starter folder
+
+        launch()
+        browser.openStarterFolder()
+        try await waitFor("starter folder") { self.count == 1 }
+
+        browser.starterMenu().performActionForItem(at: 0) // Remove starter folder
+        XCTAssertNil(StarterFolder(defaults: defaults).url)
+    }
+
+    // MARK: - Helpers
+
+    private var grid: MediaGrid { browser.view.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? MediaGrid }.first! }
+    private var detail: Detail { browser.view.subviews.compactMap { $0 as? Detail }.first! }
+    private var count: Int { grid.numberOfItems(inSection: 0) }
+    private func tile(_ index: Int) -> Tile? { grid.item(at: IndexPath(item: index, section: 0)) as? Tile }
+
+    private func launch() {
+        let size = NSSize(width: 1050, height: 700)
+        browser = Browser(starter: StarterFolder(defaults: defaults))
+        window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = browser
+        window.setContentSize(size)
+    }
+
+    private func press(_ key: String, _ modifiers: NSEvent.ModifierFlags = []) throws {
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key,
+            isARepeat: false, keyCode: 0))
+        XCTAssertTrue(browser.handleKey(event))
+    }
+
+    private func waitFor(_ description: String, _ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { return XCTFail("Timed out waiting for \(description)") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private func writePhoto(_ name: String, width: Int = 64) throws {
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: 48,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0))
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: root.appendingPathComponent(name))
+    }
+
+    // Generate a short silent movie, so no fixtures or external tools are needed.
+    private func writeClip(to url: URL) async throws {
+        let side = 64
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: side, AVVideoHeightKey: side
+        ])
+        let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: side, kCVPixelBufferHeightKey as String: side
+        ])
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        let pool = try XCTUnwrap(frames.pixelBufferPool)
+        for index in 0..<2 {
+            var buffer: CVPixelBuffer?
+            XCTAssertEqual(CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer), kCVReturnSuccess)
+            XCTAssertTrue(frames.append(try XCTUnwrap(buffer), withPresentationTime: CMTime(value: Int64(index), timescale: 4)))
+        }
+        writer.endSession(atSourceTime: CMTime(value: 1, timescale: 2))
+        input.markAsFinished()
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed)
+    }
+}
