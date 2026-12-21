@@ -39,6 +39,14 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     /// A file opened directly. It is on screen before the listing of its folder arrives.
     private var opened: Media?
     private var sidebarVisible = true
+    private let starter: StarterFolder
+
+    init(starter: StarterFolder = StarterFolder()) {
+        self.starter = starter
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
 
     override func loadView() {
         let root = DropSurface(Style.canvas)
@@ -86,6 +94,11 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         empty.button.handler = { [weak self] in self?.choose() }
         open.handler = empty.button.handler
         sidebar.go = { [weak self] in self?.browse($0) }
+        sidebar.starter = starter.url
+        sidebar.starterLink.handler = { [weak self] in
+            guard let self else { return }
+            starterMenu().present(sidebar.starterLink)
+        }
         toggle.handler = { [weak self] in self?.toggleSidebar() }
         back.handler = { [weak self] in self?.navigate(.back) }
         forward.handler = { [weak self] in self?.navigate(.forward) }
@@ -367,6 +380,42 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
             }
         }
         menu.present(sort)
+    }
+
+    /// Only the choices that apply to the folder on screen.
+    func starterMenu() -> NSMenu {
+        let menu = NSMenu()
+        let saved = starter.url
+        if let folder, folder.url.path != saved?.path {
+            menu.addItem(ActionItem("Make “\(folder.url.lastPathComponent)” My Starter Folder") { [weak self] in
+                self?.setStarter(folder.url)
+            })
+            if let saved {
+                menu.addItem(ActionItem("Go to Starter Folder “\(saved.lastPathComponent)”") { [weak self] in self?.browse(saved) })
+            }
+        }
+        if saved != nil {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            menu.addItem(ActionItem("Remove Starter Folder") { [weak self] in self?.setStarter(nil) })
+        }
+        return menu
+    }
+
+    private func setStarter(_ url: URL?) {
+        starter.url = url
+        sidebar.starter = url
+    }
+
+    /// At launch, stay on the welcome screen if the folder is gone or its drive is unplugged.
+    /// Keep the choice, since the drive may be back next time.
+    func openStarterFolder() {
+        guard let url = starter.url else { return }
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            browse(url)
+        } else {
+            empty.note.stringValue = "Your starter folder “\(url.lastPathComponent)” isn’t available right now"
+        }
     }
 
     private func filterMenu() {

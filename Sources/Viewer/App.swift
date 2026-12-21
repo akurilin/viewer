@@ -43,6 +43,8 @@ final class App: NSObject, NSApplicationDelegate {
             browser.openURL(incoming)
         } else if let path = CommandLine.arguments.dropFirst().first, !path.hasPrefix("-") {
             browser.openURL(URL(fileURLWithPath: path))
+        } else {
+            browser.openStarterFolder()
         }
     }
 

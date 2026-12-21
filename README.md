@@ -4,7 +4,7 @@ A small native macOS media browser. Open a folder or drop one onto the window. D
 
 ## Start Viewer
 
-In Finder, double-click **Viewer.app** in this folder. The older location at `build/Viewer.app` points to this same app. If a new build was installed while Viewer was running, reopening it switches to the new build and starts a fresh private session.
+In Finder, double-click **Viewer.app** in this folder. The older location at `build/Viewer.app` points to this same app. If a new build was installed while Viewer was running, reopening it switches to the new build and starts a new session.
 
 On a fresh checkout or after editing the code yourself, double-click **Start Viewer.command**. It opens Terminal, builds the app if needed, and launches Viewer. Building requires macOS 14 or newer and Xcode.
 
@@ -22,6 +22,8 @@ Run `./scripts/check.sh` to run tests and update the locally signed release with
 ## Browse
 
 Videos loop automatically in the full-size viewer and in silent hover previews. Move the pointer off a thumbnail to stop its preview.
+
+To open the same folder every time, browse to it and click **Set Starter Folder** at the bottom left of the sidebar. The same link takes you back to that folder, switches to a different one, or removes it. Opening a file or folder from Finder still goes straight there.
 
 Viewer watches the open folder for additions, removals, and renames. Updates keep your sort, filter, scroll position, and selection. An open photo or video stays open when other files change. If another app removes the open file, Viewer returns to the grid. Use ⌘R for a manual refresh on volumes that don't deliver change notifications.
 
@@ -56,7 +58,7 @@ Viewer can use two optional tools already present on a Mac when native decoding 
 
 ## Privacy and performance
 
-Viewer keeps navigation and thumbnails in memory. It has no catalog, recent-items list, analytics or saved playback positions. The folder picker avoids the last-directory bookmark written by the system open panel. Viewer does not control Finder, operating system logs, cloud file providers or other apps.
+Viewer keeps navigation and thumbnails in memory. The only location it saves is a starter folder, and only if you set one. It has no catalog, recent-items list, analytics or saved playback positions. The folder picker avoids the last-directory bookmark written by the system open panel. Viewer does not control Finder, operating system logs, cloud file providers or other apps.
 
 The collection view calculates visible rows directly. Background workers downsample images, limit concurrent video decoding and discard requests for recycled cells. When a photo or RAW file contains its own preview, the grid shows that first and sharpens it if needed. The thumbnail cache has a 192 MiB cost target.
 

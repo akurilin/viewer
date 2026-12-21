@@ -164,7 +164,6 @@ final class EmptyState: WindowSurface {
     let title = label("", size: 24, weight: .semibold)
     let note = label("", size: 14, color: .secondaryLabelColor)
     let button = Button("folder", "Open Folder (⌘O)") {}
-    let privacy = label("No history is saved", size: 12, color: .secondaryLabelColor)
 
     init() {
         super.init(frame: .zero)
@@ -177,8 +176,8 @@ final class EmptyState: WindowSurface {
             .font: NSFont.systemFont(ofSize: 14, weight: .semibold)
         ])
         button.primary = true
-        for field in [title, note, privacy] { field.alignment = .center }
-        [art, title, note, button, privacy].forEach(addSubview)
+        for field in [title, note] { field.alignment = .center }
+        [art, title, note, button].forEach(addSubview)
         show("Browse your media", "Drop a folder, image or video here", welcome: true)
     }
 
@@ -188,7 +187,6 @@ final class EmptyState: WindowSurface {
         title.stringValue = headline
         note.stringValue = detail
         art.isHidden = !welcome
-        privacy.isHidden = !welcome
         isHidden = false
         needsLayout = true
     }
@@ -200,15 +198,15 @@ final class EmptyState: WindowSurface {
         title.frame = CGRect(x: 8, y: y, width: bounds.width - 16, height: 32)
         note.frame = CGRect(x: 8, y: y + 39, width: bounds.width - 16, height: 22)
         button.frame = CGRect(x: bounds.midX - 77, y: y + 84, width: 154, height: 36)
-        privacy.frame = CGRect(x: 0, y: bounds.height - 42, width: bounds.width, height: 18)
     }
 }
 
 final class Sidebar: WindowSurface, NSTableViewDataSource, NSTableViewDelegate {
     private let table = NSTableView()
     private let scroll = NSScrollView()
-    private let privacy = label("Private browsing", size: 12, color: .secondaryLabelColor)
-    private let lock = NSImageView()
+    /// Bottom-left link to set, open or remove the starter folder.
+    let starterLink = Button("star", "Choose the folder Viewer opens with") {}
+    var starter: URL? { didSet { updateStarterLink() } }
     private struct Row {
         let title: String
         var icon: String?
@@ -237,10 +235,12 @@ final class Sidebar: WindowSurface, NSTableViewDataSource, NSTableViewDelegate {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        lock.image = symbol("lock", size: 11)
-        lock.contentTintColor = .secondaryLabelColor
-        privacy.toolTip = "Viewer keeps folder navigation and thumbnails only in memory."
-        [scroll, lock, privacy].forEach(addSubview)
+        starterLink.imagePosition = .imageLeading
+        starterLink.alignment = .left
+        starterLink.font = .systemFont(ofSize: 12)
+        starterLink.contentTintColor = .secondaryLabelColor
+        starterLink.cell?.lineBreakMode = .byTruncatingMiddle
+        [scroll, starterLink].forEach(addSubview)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -249,13 +249,24 @@ final class Sidebar: WindowSurface, NSTableViewDataSource, NSTableViewDelegate {
         super.layout()
         scroll.frame = CGRect(x: 9, y: Style.header, width: bounds.width - 18, height: bounds.height - Style.header - 44)
         table.tableColumns.first?.width = scroll.contentSize.width
-        lock.frame = CGRect(x: 17, y: bounds.height - 32, width: 18, height: 18)
-        privacy.frame = CGRect(x: 40, y: bounds.height - 31, width: 150, height: 18)
+        starterLink.frame = CGRect(x: 21, y: bounds.height - 36, width: bounds.width - 30, height: 26)
+    }
+
+    // ☆ Set Starter Folder   nothing chosen yet
+    // ☆ Starter: Pictures    chosen, but browsing somewhere else
+    // ★ Starter Folder       this is the one
+    private func updateStarterLink() {
+        let isHere = starter != nil && starter?.path == current?.path
+        starterLink.image = symbol(isHere ? "star.fill" : "star", size: 11)
+        let title = isHere ? "Starter Folder" : starter.map { "Starter: \($0.lastPathComponent)" } ?? "Set Starter Folder"
+        starterLink.title = " " + title
+        starterLink.setAccessibilityLabel(title)
     }
 
     func update(_ folder: Folder) {
         let changedFolder = current != folder.url
         current = folder.url
+        updateStarterLink()
         rows = [Row(title: "Places")]
         rows += Place.all.map { Row(title: $0.title, icon: $0.icon, url: $0.url) }
         rows.append(Row(title: "Subfolders"))
