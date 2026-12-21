@@ -22,8 +22,6 @@ class Surface: NSView {
 // The transparent title bar extends into our content. Let its empty regions
 // start a native drag on the activating click, while controls handle their own clicks.
 class WindowSurface: Surface {
-    private var dragAnchor: NSPoint?
-
     private func inHeader(_ event: NSEvent) -> Bool {
         convert(event.locationInWindow, from: nil).y < Style.header
     }
@@ -33,26 +31,10 @@ class WindowSurface: Surface {
     }
 
     override func mouseDown(with event: NSEvent) {
-        dragAnchor = nil
         guard inHeader(event), let window else { super.mouseDown(with: event); return }
         if event.clickCount == 2 { window.performZoom(nil); return }
-        dragAnchor = event.locationInWindow
+        // The system moves the window from here. Repositioning it on drag events as well makes it shake.
         window.performDrag(with: event)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        // If AppKit leaves this drag with the content view, keep the original grab point.
-        guard let dragAnchor, let window, !window.styleMask.contains(.fullScreen) else {
-            super.mouseDragged(with: event)
-            return
-        }
-        let pointer = window.convertPoint(toScreen: event.locationInWindow)
-        window.setFrameOrigin(NSPoint(x: pointer.x - dragAnchor.x, y: pointer.y - dragAnchor.y))
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        dragAnchor = nil
-        super.mouseUp(with: event)
     }
 }
 
