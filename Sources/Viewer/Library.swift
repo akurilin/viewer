@@ -34,6 +34,7 @@ struct Media: Hashable {
     let modified: Date
     let created: Date
     let name: String
+    let fileExtension: String
 
     init(url: URL, kind: Kind, size: Int, modified: Date, created: Date) {
         self.url = url
@@ -41,9 +42,28 @@ struct Media: Hashable {
         self.size = size
         self.modified = modified
         self.created = created
-        // Natural sorting compares each name many times in a large folder.
+        // Sorting compares names and types many times in a large folder. Extract them once.
         name = url.lastPathComponent
+        fileExtension = url.pathExtension.lowercased()
     }
+
+    static let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey,
+                                            .fileSizeKey, .creationDateKey, .contentModificationDateKey]
+
+    init?(_ url: URL, _ info: URLResourceValues) {
+        guard info.isRegularFile == true, let kind = Kind.identify(url) else { return nil }
+        self.init(url: url, kind: kind, size: info.fileSize ?? 0,
+                  modified: info.contentModificationDate ?? .distantPast,
+                  created: info.creationDate ?? .distantPast)
+    }
+
+    /// Describe one file without listing its folder. Nil for anything a scan would leave out.
+    static func read(_ url: URL) -> Media? {
+        guard let info = try? url.resourceValues(forKeys: keys.union([.isHiddenKey])), info.isHidden != true else { return nil }
+        return Media(url, info)
+    }
+
+    func hasSameContent(as other: Media) -> Bool { size == other.size && modified == other.modified }
 }
 
 enum Ordering: String, CaseIterable {
@@ -54,9 +74,7 @@ enum Ordering: String, CaseIterable {
         case .modified where lhs.modified != rhs.modified: return lhs.modified < rhs.modified
         case .created where lhs.created != rhs.created: return lhs.created < rhs.created
         case .size where lhs.size != rhs.size: return lhs.size < rhs.size
-        case .type:
-            let comparison = lhs.url.pathExtension.caseInsensitiveCompare(rhs.url.pathExtension)
-            if comparison != .orderedSame { return comparison == .orderedAscending }
+        case .type where lhs.fileExtension != rhs.fileExtension: return lhs.fileExtension < rhs.fileExtension
         default: break
         }
         return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
@@ -85,24 +103,20 @@ struct Folder {
 
     // Read only direct children, prefetching metadata without opening media.
     static func scan(_ url: URL) throws -> Folder {
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey,
-                                        .fileSizeKey, .creationDateKey, .contentModificationDateKey]
         let entries = try FileManager.default.contentsOfDirectory(
-            at: url, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles
+            at: url, includingPropertiesForKeys: Array(Media.keys), options: .skipsHiddenFiles
         )
         var folder = Folder(url: url)
         for entry in entries {
             try Task.checkCancellation()
-            guard let info = try? entry.resourceValues(forKeys: keys) else { continue }
+            guard let info = try? entry.resourceValues(forKeys: Media.keys) else { continue }
             if info.isDirectory == true {
                 // Only directories can be packages. Avoid a type lookup for every photo.
                 if (try? entry.resourceValues(forKeys: [.isPackageKey]))?.isPackage != true {
                     folder.directories.append(entry)
                 }
-            } else if info.isRegularFile == true, let kind = Kind.identify(entry) {
-                folder.files.append(Media(url: entry, kind: kind, size: info.fileSize ?? 0,
-                                          modified: info.contentModificationDate ?? .distantPast,
-                                          created: info.creationDate ?? .distantPast))
+            } else if let file = Media(entry, info) {
+                folder.files.append(file)
             }
         }
         folder.directories.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }

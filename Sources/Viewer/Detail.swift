@@ -1,20 +1,72 @@
 import AppKit
 import AVKit
 
-// A burst of arrow keys should never decompress a whole run of RAW files in parallel.
-private actor PhotoDecoder {
-    func decode(_ file: Media, animated: Bool) -> NSImage? {
-        guard !Task.isCancelled else { return nil }
-        if animated { return NSImage(contentsOf: file.url) }
-        guard let image = Preview.photo(file.url, limit: Int(Int32.max)) else { return nil }
-        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+// Still photos go straight to the layer, which scales them on the GPU. NSImageView
+// would copy them on the main thread first, so it only plays animated GIFs.
+final class ZoomPhoto: NSView {
+    var toggle: (() -> Void)?
+    private let animation = NSImageView()
+    /// Pixel size of what is showing, or of its original when the pixels are reduced.
+    private(set) var imageSize: CGSize?
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+        layerContentsPlacement = .scaleProportionallyToFit
+        layer?.contentsGravity = .resizeAspect
+        // Blend between reduced copies so fine detail doesn't shimmer in a 48 MP photo.
+        layer?.minificationFilter = .trilinear
+        animation.imageScaling = .scaleProportionallyUpOrDown
+        animation.autoresizingMask = [.width, .height]
+        addSubview(animation)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ contents: Any, size: CGSize) {
+        clear()
+        layer?.contents = contents
+        imageSize = size
+    }
+
+    func play(_ image: NSImage) {
+        clear()
+        animation.image = image
+        animation.animates = true
+        imageSize = image.size
+    }
+
+    func clear() {
+        layer?.contents = nil
+        animation.animates = false
+        animation.image = nil
+        imageSize = nil
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 { toggle?() } else { super.mouseDown(with: event) }
     }
 }
 
-final class ZoomPhoto: NSImageView {
-    var toggle: (() -> Void)?
-    override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2 { toggle?() } else { super.mouseDown(with: event) }
+// Covers the player until its first frame is ready, without catching clicks meant for it.
+final class Poster: NSView {
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+        layerContentsPlacement = .scaleProportionallyToFit
+        layer?.contentsGravity = .resizeAspect
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func show(_ image: CGImage?) {
+        layer?.contents = image
+        isHidden = image == nil
     }
 }
 
@@ -31,9 +83,16 @@ final class Detail: WindowSurface {
     private let extra = ExtraPlayer()
     private let playerView = AVPlayerView()
     private var video: LoopingVideo?
-    private var load: Task<NSImage?, Never>?
+    let poster = Poster()
+    private var file: Media?
+    private var load: Task<Void, Never>?
+    private var loadingOriginal = false
+    private var shown: Photo?
+    private let loader = PhotoLoader()
     private var observation: NSKeyValueObservation?
-    private let decoder = PhotoDecoder()
+    private var firstFrame: NSKeyValueObservation?
+    /// The photo to decode once the open item is on screen.
+    var upcoming: Media? { didSet { preloadWhenIdle() } }
     private let spinner = NSProgressIndicator()
 
     init() {
@@ -48,43 +107,64 @@ final class Detail: WindowSurface {
         scroll.minMagnification = 1
         scroll.maxMagnification = 32
         scroll.documentView = photo
-        photo.imageScaling = .scaleProportionallyUpOrDown
         photo.toggle = { [weak self] in self?.toggleZoom() }
         zoom.handler = photo.toggle
         playerView.controlsStyle = .floating
         playerView.showsFullScreenToggleButton = false
         spinner.style = .spinning
         spinner.isDisplayedWhenStopped = false
-        [close, previous, next, zoom, name, counter, scroll, playerView, extra, message, spinner].forEach(addSubview)
+        [close, previous, next, zoom, name, counter, scroll, playerView, extra, poster, message, spinner].forEach(addSubview)
         isHidden = true
+        // Zooming by pinch, double-tap or key all move the clip view.
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(sharpen),
+                                               name: NSView.boundsDidChangeNotification, object: scroll.contentView)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    private var area: CGRect {
+        CGRect(x: 0, y: Style.header, width: bounds.width, height: max(1, bounds.height - Style.header))
+    }
+
+    /// Screen pixels available to a photo at fit size.
+    private var viewport: CGSize {
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        return CGSize(width: max(1, area.width) * scale, height: area.height * scale)
+    }
+
     override func layout() {
         super.layout()
         let w = bounds.width
+        let area = area
         close.frame = CGRect(x: 86, y: 12, width: 34, height: 32)
         previous.frame = CGRect(x: 126, y: 12, width: 30, height: 32)
         next.frame = CGRect(x: 157, y: 12, width: 30, height: 32)
         zoom.frame = CGRect(x: w - 50, y: 12, width: 34, height: 32)
         name.frame = CGRect(x: 194, y: 19, width: w - 388, height: 20)
         counter.frame = CGRect(x: w - 186, y: 20, width: 122, height: 20)
-        let area = CGRect(x: 0, y: Style.header, width: w, height: bounds.height - Style.header)
         if scroll.frame != area {
             scroll.magnification = 1
             scroll.frame = area
             photo.frame = CGRect(origin: .zero, size: area.size)
+            sharpen()
         }
         playerView.frame = area
+        poster.frame = area
         extra.frame = area
         message.frame = CGRect(x: 16, y: area.midY - 10, width: w - 32, height: 24)
         spinner.frame = CGRect(x: area.midX - 12, y: area.midY - 12, width: 24, height: 24)
     }
 
+    // Moving to a Retina display needs more pixels without changing the layout.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        sharpen()
+    }
+
     func toggleZoom() {
-        guard let image = photo.image, let screen = window?.backingScaleFactor else { return }
-        let pixels = max(image.size.width / scroll.bounds.width, image.size.height / scroll.bounds.height) / screen
+        guard let size = photo.imageSize, let screen = window?.backingScaleFactor else { return }
+        let pixels = max(size.width / scroll.bounds.width, size.height / scroll.bounds.height) / screen
         let scale: CGFloat = scroll.magnification > 1 ? 1 : min(scroll.maxMagnification, pixels > 1 ? pixels : 2)
         scroll.setMagnification(scale, centeredAt: NSPoint(x: photo.bounds.midX, y: photo.bounds.midY))
         zoom.image = symbol(scale == 1 ? "plus.magnifyingglass" : "minus.magnifyingglass")
@@ -94,13 +174,25 @@ final class Detail: WindowSurface {
         extra.stop()
         load?.cancel()
         load = nil
+        loadingOriginal = false
         observation = nil
+        firstFrame = nil
         video = nil
         playerView.player = nil
-        photo.animates = false
-        photo.image = nil
+        file = nil
+        upcoming = nil
+        shown = nil
+        photo.clear()
+        poster.show(nil)
         scroll.magnification = 1
         spinner.stopAnimation(nil)
+    }
+
+    /// Leave the viewer and release the decoded photos it kept for the arrow keys.
+    func finish() {
+        stop()
+        loader.clear()
+        isHidden = true
     }
 
     func updatePosition(index: Int, total: Int) {
@@ -111,6 +203,7 @@ final class Detail: WindowSurface {
 
     func show(_ file: Media, index: Int, total: Int, placeholder: CGImage?) {
         stop()
+        self.file = file
         isHidden = false
         name.stringValue = file.name
         updatePosition(index: index, total: total)
@@ -125,6 +218,13 @@ final class Detail: WindowSurface {
             let playback = LoopingVideo(item: item, muted: false)
             video = playback
             playerView.player = playback.player
+            poster.show(placeholder)
+            firstFrame = playerView.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] view, _ in
+                Task { @MainActor in
+                    guard let self, self.video === playback, view.isReadyForDisplay else { return }
+                    self.poster.show(nil)
+                }
+            }
             observation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
                 Task { @MainActor in
                     guard let self, self.playerView.player?.currentItem === item else { return }
@@ -136,35 +236,84 @@ final class Detail: WindowSurface {
                         self.spinner.startAnimation(nil)
                         self.extra.start(file.url) { [weak self] in
                             self?.spinner.stopAnimation(nil)
+                            self?.poster.show(nil)
                         } failed: { [weak self] in self?.fail() }
                     }
                 }
             }
             playback.player.play()
+        } else if let ready = loader.cached(file, covering: viewport) {
+            spinner.stopAnimation(nil)
+            present(ready)
         } else {
-            // Present pixels immediately while the original decodes for zooming.
+            // Present pixels immediately while the photo decodes.
             if let placeholder {
-                photo.image = NSImage(cgImage: placeholder, size: .zero)
+                photo.show(placeholder, size: CGSize(width: placeholder.width, height: placeholder.height))
                 spinner.stopAnimation(nil)
             }
-            // Decode the original only for the focused photo, preserving orientation.
-            let gif = file.url.pathExtension.lowercased() == "gif"
-            let task = Task(priority: .userInitiated) { await decoder.decode(file, animated: gif) }
-            load = task
-            Task {
-                let image = await task.value
-                guard !task.isCancelled else { return }
-                spinner.stopAnimation(nil)
-                guard let image else { fail(); return }
-                photo.image = image
-                photo.animates = gif
-            }
+            loadPhoto(file, covering: viewport)
         }
+    }
+
+    /// Another app saved over the open photo. Keep the old pixels up until the new ones are ready.
+    func reload(_ file: Media) {
+        guard self.file?.kind == .image, file.kind == .image else { return }
+        self.file = file
+        shown = nil
+        loadPhoto(file, covering: scroll.magnification > 1 ? nil : viewport, replacing: true)
+    }
+
+    private func loadPhoto(_ file: Media, covering viewport: CGSize?, replacing: Bool = false) {
+        load?.cancel()
+        loadingOriginal = viewport == nil
+        load = Task { [weak self, loader] in
+            let animated = file.fileExtension == "gif"
+            let animation = animated ? await loader.animation(file) : nil
+            let decoded = animated ? nil : await loader.load(file, covering: viewport)
+            guard let self, !Task.isCancelled else { return }
+            load = nil
+            loadingOriginal = false
+            spinner.stopAnimation(nil)
+            if let animation {
+                message.isHidden = true
+                photo.play(animation)
+            } else if let decoded {
+                message.isHidden = true
+                present(decoded)
+            } else if shown == nil {
+                // Never pass off the previous version as the file that is there now.
+                if replacing { photo.clear() }
+                fail()
+            }
+            preloadWhenIdle()
+        }
+    }
+
+    private func present(_ decoded: Photo) {
+        shown = decoded
+        photo.show(decoded.contents, size: decoded.size)
+        sharpen()
+    }
+
+    // Large JPEGs open at reduced size. Fetch the original once zooming needs its pixels,
+    // or a larger version after the window grows. Dragging a window edge asks on every frame,
+    // so let a running decode finish. `present` checks again. Only zooming interrupts it.
+    @objc private func sharpen() {
+        guard let file, let shown, !shown.isComplete else { return }
+        let needed = scroll.magnification > 1 ? nil : viewport
+        guard !shown.covers(needed), load == nil || (needed == nil && !loadingOriginal) else { return }
+        loadPhoto(file, covering: needed)
+    }
+
+    private func preloadWhenIdle() {
+        guard file != nil, load == nil, let upcoming, upcoming.kind == .image, upcoming.fileExtension != "gif" else { return }
+        loader.preload(upcoming, covering: viewport, alongside: shown?.bytes ?? 0)
     }
 
     private func fail() {
         spinner.stopAnimation(nil)
         playerView.isHidden = true
+        poster.show(nil)
         message.stringValue = "Unable to open this file. Its format or codec may be unsupported."
         message.isHidden = false
     }

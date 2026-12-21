@@ -79,7 +79,9 @@ final class VideoPreview: NSView {
         let playback = LoopingVideo(item: AVPlayerItem(url: url), muted: true)
         video = playback
         movie.player = playback.player
-        if !scrub.dragging { playback.player.play() }
+        // A press can come before the video loads. Remember it so releasing starts playback.
+        paused = scrub.dragging
+        if !paused { playback.player.play() }
         let clock = Timer(timeInterval: 1 / Self.updatesPerSecond, repeats: true) { [weak self] _ in self?.tick() }
         timer = clock
         RunLoop.main.add(clock, forMode: .common)
@@ -126,6 +128,7 @@ final class VideoPreview: NSView {
                 movie.player = nil
                 let fallback = ExtraPlayer(preview: true)
                 extra = fallback
+                paused = false
                 fallback.frame = bounds
                 fallback.autoresizingMask = [.width, .height]
                 addSubview(fallback, positioned: .below, relativeTo: timeline)

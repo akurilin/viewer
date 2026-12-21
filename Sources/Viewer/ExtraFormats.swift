@@ -6,7 +6,49 @@ enum ExtraFrame {
     private static let ffmpeg = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]
         .first { FileManager.default.isExecutableFile(atPath: $0) }
 
-    static func read(_ url: URL, limit: Int) -> CGImage? {
+    // Reading from a process blocks its thread, so stay off the shared Swift ones.
+    // FFmpeg decodes in software. Two at once keep the rest of the app responsive.
+    private static let queue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 2
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
+
+    static func read(_ url: URL, limit: Int) async -> CGImage? {
+        let extraction = Extraction()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { result in
+                queue.addOperation { result.resume(returning: extract(url, limit: limit, extraction)) }
+            }
+        } onCancel: {
+            extraction.cancel()
+        }
+    }
+
+    // Tiles that scroll away must not hold up visible ones, whether waiting or running.
+    private final class Extraction: @unchecked Sendable {
+        private let lock = NSLock()
+        private var process: Process?
+        private var cancelled = false
+
+        func start(_ process: Process) -> Bool {
+            lock.withLock {
+                guard !cancelled, (try? process.run()) != nil else { return false }
+                self.process = process
+                return true
+            }
+        }
+
+        func cancel() {
+            lock.withLock {
+                cancelled = true
+                process?.terminate()
+            }
+        }
+    }
+
+    private static func extract(_ url: URL, limit: Int, _ extraction: Extraction) -> CGImage? {
         guard let ffmpeg, let input = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? input.close() }
         let process = Process()
@@ -19,7 +61,7 @@ enum ExtraFrame {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
+        guard extraction.start(process) else { return nil }
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }

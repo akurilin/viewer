@@ -38,9 +38,16 @@ final class LoopingVideoTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         try await writeClip(to: url)
 
+        let context = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        let placeholder = try XCTUnwrap(context?.makeImage())
         let detail = Detail()
+        // The player only prepares frames for a view with a size.
+        detail.frame = CGRect(x: 0, y: 0, width: 640, height: 480)
+        detail.layoutSubtreeIfNeeded()
         let media = Media(url: url, kind: .video, size: 0, modified: Date(), created: Date())
-        detail.show(media, index: 0, total: 1, placeholder: nil)
+        detail.show(media, index: 0, total: 1, placeholder: placeholder)
+        XCTAssertFalse(detail.poster.isHidden)
         let tile = NSView(frame: CGRect(x: 0, y: 0, width: 192, height: 192))
         tile.wantsLayer = true
         let preview = VideoPreview(url: url, in: tile)
@@ -61,6 +68,7 @@ final class LoopingVideoTests: XCTestCase {
             }
         }
         let hover = try XCTUnwrap(layer.player)
+        XCTAssertTrue(detail.poster.isHidden, "The thumbnail must uncover the video once it has a frame")
         XCTAssertFalse(full.isMuted)
         XCTAssertTrue(hover.isMuted)
         XCTAssertGreaterThanOrEqual(wraps[0], 2)
@@ -69,5 +77,26 @@ final class LoopingVideoTests: XCTestCase {
         preview.stop()
         XCTAssertEqual(full.rate, 0)
         XCTAssertEqual(hover.rate, 0)
+    }
+
+    // A drag that starts before the player exists and ends while it loads must still play.
+    @MainActor
+    func testHoverPlaysAfterAnEarlyPress() async throws {
+        _ = NSApplication.shared
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await writeClip(to: url)
+        let tile = NSView(frame: CGRect(x: 0, y: 0, width: 192, height: 192))
+        tile.wantsLayer = true
+        let preview = VideoPreview(url: url, in: tile)
+        defer { preview.stop() }
+        let layer = try XCTUnwrap(preview.layer?.sublayers?.compactMap { $0 as? AVPlayerLayer }.first)
+        preview.move(CGPoint(x: 20, y: 10))
+        XCTAssertTrue(preview.press())
+        let deadline = ContinuousClock.now + .seconds(3)
+        while layer.player == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(1)) }
+        preview.release()
+        while layer.player?.rate != 1 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(layer.player?.rate, 1)
     }
 }

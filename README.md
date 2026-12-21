@@ -58,4 +58,6 @@ Viewer can use two optional tools already present on a Mac when native decoding 
 
 Viewer keeps navigation and thumbnails in memory. It has no catalog, recent-items list, analytics or saved playback positions. The folder picker avoids the last-directory bookmark written by the system open panel. Viewer does not control Finder, operating system logs, cloud file providers or other apps.
 
-The collection view calculates visible rows directly. Background workers downsample images, limit concurrent video decoding and discard requests for recycled cells. The thumbnail cache has a 192 MiB cost target. Full-size photos decode separately, one at a time.
+The collection view calculates visible rows directly. Background workers downsample images, limit concurrent video decoding and discard requests for recycled cells. When a photo or RAW file contains its own preview, the grid shows that first and sharpens it if needed. The thumbnail cache has a 192 MiB cost target.
+
+Full-size photos decode separately from the grid. While you look at one, Viewer prepares the next in the direction you are moving, so the arrow keys respond immediately. Large JPEGs open at the size of the window and load their remaining pixels when you zoom. Decoded photos stay in memory only while the viewer is open. Viewer aims to keep them within 1/32 of the Mac's memory, up to 768 MB, though a single larger photo still opens. A file opened from Finder appears before its folder finishes loading.

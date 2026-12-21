@@ -273,7 +273,7 @@ final class Tile: NSCollectionViewItem {
         requestedLimit = limit
         request = queue?.request(file, limit: limit) { [weak self] preview in
             guard let self, self.file == file else { return }
-            self.request = nil
+            if !preview.interim { self.request = nil }
             self.picture.layer?.contents = preview.image
             if let time = preview.duration {
                 self.durationBadge.stringValue = "▶ " + time
