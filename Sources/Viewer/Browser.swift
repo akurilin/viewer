@@ -167,7 +167,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
 
     private func presentPicker(_ mode: FolderPicker.Mode) {
         guard view.window?.attachedSheet == nil else { return }
-        grid.stopPreview()
+        grid.stopHover()
         let start = folder?.url ?? FileManager.default.homeDirectoryForCurrentUser
         presentAsSheet(FolderPicker(at: start, mode: mode) { [weak self] in self?.browse($0) })
     }
@@ -193,7 +193,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     }
 
     private func browse(_ url: URL, via move: Navigation.Move = .open, opening file: Media? = nil) {
-        grid.stopPreview()
+        grid.stopHover()
         scan?.cancel()
         if let file {
             // Show the requested file immediately. The grid still belongs to the previous folder.
@@ -275,7 +275,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
             // Keep every selected file that survives a live refresh, even if its row changes.
             let selection = live ? Set(grid.selectionIndexes.map { files[$0].url }) : []
             let origin = scroll.contentView.bounds.origin
-            grid.stopPreview()
+            grid.stopHover()
             files = sorted
             // Reload before any layout. A pending pass would ask for items of the old, longer list.
             grid.deselectAll(nil)
@@ -450,7 +450,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     }
 
     private func showDetail(_ file: Media, at index: Int? = nil) {
-        grid.stopPreview()
+        grid.stopHover()
         scroll.isHidden = true
         let title = index == nil ? file.name : title(for: file)
         detail.show(file, title: title, index: index, total: files.count, placeholder: thumbnails.cached(file)?.image)
@@ -518,7 +518,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
 
     func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession,
                         willBeginAt screenPoint: NSPoint, forItemsAt indexPaths: Set<IndexPath>) {
-        grid.stopPreview()
+        grid.stopHover()
         session.draggingFormation = .stack
     }
 
@@ -585,7 +585,7 @@ extension Browser: NSMenuItemValidation {
         guard canChangeFiles, let file = currentFile else { return }
         // A live refresh can reorder the grid while a context menu is open.
         if let clicked = sender?.representedObject as? Media, clicked != file { return }
-        grid.stopPreview()
+        grid.stopHover()
         changingFiles = true
         Task {
             defer { finishFileChange() }

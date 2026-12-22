@@ -74,7 +74,10 @@ final class MediaGrid: NSCollectionView {
     var trashMenu: ((Media) -> NSMenu?)?
     private weak var hovered: Tile?
     private var preview: VideoPreview?
-    private var previewObservers = [NSObjectProtocol]()
+    private static let infoDelay: Duration = .seconds(2)
+    private var pendingInfo: Task<Void, Never>?
+    private var info: FileTip?
+    private var hoverObservers = [NSObjectProtocol]()
     private lazy var tracking = NSTrackingArea(rect: .zero,
         options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved],
         owner: self, userInfo: nil)
@@ -83,44 +86,61 @@ final class MediaGrid: NSCollectionView {
         super.viewDidMoveToWindow()
         let center = NotificationCenter.default
         // NSCollectionView observes the same clip view to populate newly visible rows.
-        // Remove only our preview callbacks, leaving AppKit's scroll observer intact.
-        previewObservers.forEach { center.removeObserver($0) }
-        previewObservers.removeAll()
-        guard let window, let clip = enclosingScrollView?.contentView else { stopPreview(); return }
+        // Remove only our hover callbacks, leaving AppKit's scroll observer intact.
+        hoverObservers.forEach { center.removeObserver($0) }
+        hoverObservers.removeAll()
+        guard let window, let clip = enclosingScrollView?.contentView else { stopHover(); return }
         if !trackingAreas.contains(tracking) { addTrackingArea(tracking) }
         clip.postsBoundsChangedNotifications = true
-        previewObservers = [
+        hoverObservers = [
             center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
-                self?.stopPreview()
+                self?.stopHover()
             },
             center.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
-                self?.stopPreview()
+                self?.stopHover()
             }
         ]
     }
 
-    func stopPreview() {
-        guard preview != nil else { return }
+    private func hideInfo() {
+        pendingInfo?.cancel()
+        pendingInfo = nil
+        info?.removeFromSuperview()
+        info = nil
+    }
+
+    func stopHover() {
+        hideInfo()
         preview?.stop()
         preview = nil
         hovered = nil
     }
 
     func endHoverIfNeeded(for tile: Tile) {
-        if hovered === tile { stopPreview() }
+        if hovered === tile { stopHover() }
     }
 
     private func track(_ event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         guard !isHiddenOrHasHiddenAncestor, visibleRect.contains(point),
               let path = indexPathForItem(at: point), let tile = item(at: path) as? Tile,
-              let file = tile.file, file.kind == .video else { stopPreview(); return }
+              let file = tile.file else { stopHover(); return }
         if hovered !== tile {
-            stopPreview()
+            stopHover()
             hovered = tile
-            preview = VideoPreview(url: file.url, in: tile.picture)
+            if file.kind == .video { preview = VideoPreview(url: file.url, in: tile.picture) }
         }
         preview?.move(tile.picture.convert(point, from: self))
+
+        // One delay per hovered tile. Don't cover the timeline during a scrub or file drag.
+        guard pendingInfo == nil, event.type == .mouseMoved || event.type == .mouseEntered else { return }
+        pendingInfo = Task { [weak self] in
+            do { try await Task.sleep(for: Self.infoDelay) } catch { return }
+            guard let self, let tile = self.hovered, let scroll = self.enclosingScrollView else { return }
+            let tip = FileTip(file: file, title: tile.title, duration: tile.duration)
+            tip.show(beside: tile.view, in: scroll)
+            self.info = tip
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -133,7 +153,7 @@ final class MediaGrid: NSCollectionView {
 
     override func mouseExited(with event: NSEvent) {
         if event.trackingArea === tracking {
-            if preview?.dragging != true { stopPreview() }
+            if preview?.dragging != true { stopHover() }
         } else { super.mouseExited(with: event) }
     }
 
@@ -141,13 +161,14 @@ final class MediaGrid: NSCollectionView {
         let point = convert(event.locationInWindow, from: nil)
         guard let path = indexPathForItem(at: point), let tile = item(at: path) as? Tile,
               let file = tile.file else { return nil }
-        stopPreview()
+        stopHover()
         selectionIndexPaths = [path]
         window?.makeFirstResponder(self)
         return trashMenu?(file)
     }
 
     override func mouseDown(with event: NSEvent) {
+        hideInfo()
         // Let selection gestures work across the entire tile, including a video's timeline.
         if !event.modifierFlags.intersection([.command, .shift]).isEmpty {
             super.mouseDown(with: event)
@@ -175,6 +196,7 @@ final class MediaGrid: NSCollectionView {
     }
 
     override func keyDown(with event: NSEvent) {
+        hideInfo()
         if [" ", "\r"].contains(event.charactersIgnoringModifiers), let index = selectionIndexes.first {
             show?(index)
         } else {
@@ -194,6 +216,9 @@ final class Tile: NSCollectionViewItem {
     private var request: UUID?
     private var requestedLimit = 0
     private(set) var file: Media?
+    private(set) var duration: String? {
+        didSet { durationBadge.stringValue = duration.map { "▶ " + $0 } ?? "▶" }
+    }
 
     override func loadView() {
         view = NSView()
@@ -275,13 +300,13 @@ final class Tile: NSCollectionViewItem {
         stop()
         self.queue = queue
         file = media
-        view.toolTip = media.kind == .video ? nil : title
+        self.title = title
+        duration = nil
         sizeBadge.stringValue = Preview.sizeText(media.size)
         view.setAccessibilityLabel("\(title), \(sizeBadge.stringValue)")
         picture.layer?.contents = nil
         missing.isHidden = true
         durationBadge.isHidden = media.kind != .video
-        durationBadge.stringValue = "▶"
         view.needsLayout = true
     }
 
@@ -297,7 +322,7 @@ final class Tile: NSCollectionViewItem {
             if !preview.interim { self.request = nil }
             self.picture.layer?.contents = preview.image
             if let time = preview.duration {
-                self.durationBadge.stringValue = "▶ " + time
+                self.duration = time
                 self.view.needsLayout = true
             }
             self.missing.isHidden = preview.image != nil

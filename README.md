@@ -23,6 +23,8 @@ Run `./scripts/check.sh` to run tests and update the locally signed release with
 
 ## Browse
 
+Hover over a grid item for two seconds to see its full filename, format, size, creation and modification dates, and video duration when available. The card also shows the relative folder when browsing subfolders. File details work even when Viewer can't load a preview.
+
 Videos loop automatically in the full-size viewer and in silent hover previews. Move the pointer off a thumbnail to stop its preview.
 
 To see everything below a folder in one grid, click the stack button in the toolbar or press **⇧⌘S**. Do it again to go back to just that folder. The setting stays on as you move between folders and is off at each launch. Hidden folders and packages, such as a Photos library, are skipped. While it is on, the viewer shows which subfolder each file is in.

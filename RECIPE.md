@@ -29,6 +29,9 @@ without importing anything or leaving a browsing history in Viewer.
   Show relative paths in the viewer so repeated names like
   `Italy/IMG_0001.jpg` and `Spain/IMG_0001.jpg` are easy to distinguish.
   Keep the choice across folder changes and start each session with it off.
+- **Inspect a file** by hovering over its tile for two seconds. Show the
+  filename, format, size, dates, relative folder and available video
+  duration. Keep the details available even when the preview fails.
 - **Preview a video** silently on hover. Loop only the hovered clip and
   stop when the pointer leaves or the grid scrolls. Reveal a timeline
   over the bottom fifth of the tile. Click to jump or drag to scrub,

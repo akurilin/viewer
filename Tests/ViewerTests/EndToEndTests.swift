@@ -156,7 +156,19 @@ final class EndToEndTests: XCTestCase {
 
         browser.toggleSubfolders(nil)
         try await waitFor("all folders") { self.count == 3 }
-        XCTAssertEqual(tile(2)?.view.toolTip, "Italy/Rome/Photo 3.png")
+        // Hover over the nested photo to see both its name and the folder it came from.
+        let photo = try XCTUnwrap(tile(2)?.view)
+        let center = NSPoint(x: photo.bounds.midX, y: photo.bounds.midY)
+        let hover = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: photo.convert(center, to: nil),
+            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 0, pressure: 0))
+        grid.mouseMoved(with: hover)
+        try await waitFor("file details") { self.browser.view.subviews.contains { $0 is FileTip } }
+        let tip = try XCTUnwrap(browser.view.subviews.first { $0 is FileTip })
+        let fields = tip.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
+        XCTAssertTrue(fields.contains("Photo 3.png"))
+        XCTAssertTrue(fields.contains("Italy/Rome"))
+
         try writePhoto("Italy/Rome/Photo 4.png")
         try await waitFor("new file in a subfolder") { self.count == 4 }
 
