@@ -10,7 +10,9 @@ without importing anything or leaving a browsing history in Viewer.
 - **Open a folder** from the welcome screen, with ⌘O or by dropping it
   onto the window. Let ⇧⌘G accept absolute paths, paths starting with
   `~` and paths relative to the current folder. Start at home when no
-  folder is open.
+  folder is open. Suggest folders by name as the user types, ignoring
+  case. Highlight the first match in natural name order. Use ↑ and ↓ to
+  select a match, Tab to complete it and Return to open it.
 - **Browse** in one dark window. Center it on first launch and restore
   its last size and position on later launches. Put common places, a link
   to Volumes and immediate subfolders in a collapsible sidebar. Select a

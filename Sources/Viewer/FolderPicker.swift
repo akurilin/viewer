@@ -11,6 +11,7 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
     private let note = label("", size: 12, color: .secondaryLabelColor)
     private var current: URL
     private var subfolders = [URL]()
+    private var suggestions: (parent: URL, prefix: String, folders: [URL])?
     private var job: Task<[URL], Error>?
     private let choose: (URL) -> Void
 
@@ -26,12 +27,12 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
     override func loadView() {
         let jump = mode == .jump
         view = Surface(Style.panel)
-        view.frame = CGRect(x: 0, y: 0, width: 600, height: jump ? 146 : 430)
+        view.frame = CGRect(x: 0, y: 0, width: 600, height: jump ? 336 : 430)
         let title = label(jump ? "Go to Folder" : "Open Folder", size: 17, weight: .semibold)
         title.frame = CGRect(x: 22, y: 20, width: 200, height: 26)
         let left: CGFloat = jump ? 20 : 56
         field.frame = CGRect(x: left, y: 55, width: 580 - left, height: 25)
-        field.stringValue = current.path
+        field.stringValue = jump && current.path != "/" ? current.path + "/" : current.path
         field.placeholderString = "Enter a folder path"
         field.bezelStyle = .roundedBezel
         field.delegate = self
@@ -46,7 +47,12 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
         open.keyEquivalent = "\r"
         open.frame = CGRect(x: 482, y: buttonY, width: 96, height: 32)
         [title, field, note, cancel, open].forEach(view.addSubview)
-        if !jump { addFolderList() }
+        if !jump { addPlaces() }
+        let listLeft: CGFloat = jump ? 20 : 152
+        let listTop: CGFloat = 96
+        addFolderList(in: CGRect(x: listLeft, y: listTop, width: field.frame.maxX - listLeft,
+                                 height: buttonY - listTop - 16))
+        if !jump { list(current) }
     }
 
     override func viewDidAppear() {
@@ -56,9 +62,10 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
 
     func focusPath() {
         field.selectText(nil)
+        suggestFolders()
     }
 
-    private func addFolderList() {
+    private func addPlaces() {
         up.frame = CGRect(x: 18, y: 53, width: 30, height: 28)
         up.handler = { [weak self] in
             guard let self else { return }
@@ -74,7 +81,11 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
             button.frame = CGRect(x: 8, y: index * 34, width: 123, height: 31)
             places.addSubview(button)
         }
-        let scroll = NSScrollView(frame: CGRect(x: 152, y: 96, width: 426, height: 268))
+        [up, places].forEach(view.addSubview)
+    }
+
+    private func addFolderList(in frame: CGRect) {
+        let scroll = NSScrollView(frame: frame)
         scroll.wantsLayer = true
         scroll.layer?.cornerRadius = 9
         scroll.hasVerticalScroller = true
@@ -85,24 +96,48 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
         table.focusRingType = .none
         table.backgroundColor = Style.canvas
         let column = NSTableColumn(identifier: .init("name"))
-        column.width = 388
+        column.width = frame.width - 38
         table.addTableColumn(column)
         table.delegate = self
         table.dataSource = self
         table.target = self
         table.doubleAction = #selector(enterSelected)
         scroll.documentView = table
-        [up, places, scroll].forEach(view.addSubview)
-        list(current)
+        view.addSubview(scroll)
     }
 
-    private func list(_ url: URL) {
-        job?.cancel()
+    func controlTextDidChange(_ notification: Notification) {
+        suggestFolders()
+    }
+
+    // "Trips/Pa" searches Trips for Pa. "Trips/" lists its children but still opens Trips on Return.
+    private func suggestFolders() {
+        let path = field.stringValue.trimmingCharacters(in: .newlines)
+        let target = Self.destination(path, from: current) ?? current
+        let component = (path as NSString).lastPathComponent
+        if path.isEmpty || path.hasSuffix("/") || path == "~" || component == "." || component == ".." {
+            list(target, matching: "")
+        } else {
+            list(target.deletingLastPathComponent(), matching: target.lastPathComponent)
+        }
+    }
+
+    private func list(_ url: URL, matching prefix: String? = nil) {
         let target = url.standardizedFileURL
+        // Keep one sorted directory in memory while the user edits its last component.
+        if let prefix, suggestions?.parent == target {
+            suggestions?.prefix = prefix
+            if job == nil { showMatches() }
+            return
+        }
+        job?.cancel()
+        suggestions = prefix.map { (target, $0, []) }
+        if prefix != nil { showFolders([]) }
         note.stringValue = "Loading…"
         let task = Task.detached(priority: .userInitiated) {
             return try FileManager.default.contentsOfDirectory(at: target, includingPropertiesForKeys: [.isDirectoryKey],
                                                                options: .skipsHiddenFiles).filter { child in
+                try Task.checkCancellation()
                 guard child.hasDirectoryPath else { return false }
                 return (try? child.resourceValues(forKeys: [.isPackageKey]))?.isPackage != true
             }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
@@ -111,20 +146,72 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
         Task {
             let result = await task.result
             guard !task.isCancelled else { return }
+            job = nil
             switch result {
             case .success(let directories):
+                if suggestions != nil {
+                    suggestions?.folders = directories
+                    showMatches()
+                    return
+                }
                 current = target
                 up.isEnabled = current.path != "/"
                 field.stringValue = current.path
-                subfolders = directories
-                table.deselectAll(nil)
-                table.reloadData()
-                if !subfolders.isEmpty { table.scrollRowToVisible(0) }
+                showFolders(directories)
                 view.window?.makeFirstResponder(table)
                 note.stringValue = subfolders.isEmpty ? "No subfolders" : "Double-click to browse inside a folder."
-            case .failure(let error): note.stringValue = error.localizedDescription
+            case .failure(let error):
+                suggestions = nil
+                note.stringValue = error.localizedDescription
             }
         }
+    }
+
+    private func showFolders(_ folders: [URL]) {
+        table.deselectAll(nil)
+        subfolders = folders
+        table.reloadData()
+        if !folders.isEmpty { table.scrollRowToVisible(0) }
+    }
+
+    private func showMatches() {
+        guard let (_, prefix, folders) = suggestions else { return }
+        showFolders(prefix.isEmpty ? folders : folders.filter {
+            $0.lastPathComponent.range(of: prefix, options: [.anchored, .caseInsensitive]) != nil
+        })
+        if subfolders.isEmpty {
+            note.stringValue = prefix.isEmpty ? "No subfolders" : "No matching folders"
+            return
+        }
+        if !prefix.isEmpty {
+            let exact = subfolders.firstIndex { $0.lastPathComponent == prefix }
+            selectMatch(exact ?? 0)
+        }
+        note.stringValue = "↑↓ to select, Tab to complete, Return to open."
+    }
+
+    private func selectMatch(_ row: Int) {
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        table.scrollRowToVisible(row)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        guard let suggestions, !subfolders.isEmpty else { return false }
+        switch command {
+        case #selector(NSResponder.moveDown(_:)):
+            selectMatch(min(table.selectedRow + 1, subfolders.count - 1))
+        case #selector(NSResponder.moveUp(_:)):
+            selectMatch(max(table.selectedRow - 1, 0))
+        case #selector(NSResponder.insertTab(_:)):
+            let folder = subfolders[max(0, table.selectedRow)]
+            // Preserve relative paths and ~/ when completing a component.
+            let path = textView.string
+            let base = suggestions.prefix.isEmpty ? path : (path as NSString).deletingLastPathComponent
+            let completed = path.hasPrefix("file://") ? folder.path : (base as NSString).appendingPathComponent(folder.lastPathComponent)
+            textView.insertText(completed + "/", replacementRange: NSRange(path.startIndex..., in: path))
+        default: return false
+        }
+        return true
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { subfolders.count }
@@ -136,7 +223,7 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
         icon.contentTintColor = Style.tint
         cell.addSubview(icon)
         let text = label(subfolders[row].lastPathComponent)
-        text.frame = CGRect(x: 33, y: 5, width: 340, height: 18)
+        text.frame = CGRect(x: 33, y: 5, width: (tableColumn?.width ?? tableView.bounds.width) - 48, height: 18)
         cell.addSubview(text)
         return cell
     }
@@ -145,10 +232,15 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
         subfolders[row].lastPathComponent
     }
 
+    private var selectedFolder: URL? {
+        subfolders.indices.contains(table.selectedRow) ? subfolders[table.selectedRow] : nil
+    }
+
     @objc private func goToPath() {
-        guard let destination = Self.destination(field.stringValue, from: current) else {
+        let selected = suggestions == nil ? nil : selectedFolder
+        guard let destination = selected ?? Self.destination(field.stringValue, from: current) else {
             note.stringValue = "Enter a folder path."
-            focusPath()
+            field.selectText(nil)
             return
         }
         if mode == .jump {
@@ -171,7 +263,8 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
     }
 
     @objc private func enterSelected() {
-        if subfolders.indices.contains(table.clickedRow) { list(subfolders[table.clickedRow]) }
+        guard subfolders.indices.contains(table.clickedRow) else { return }
+        if mode == .jump { goToPath() } else { list(subfolders[table.clickedRow]) }
     }
 
     @objc private func cancelPicker() {
@@ -181,7 +274,7 @@ final class FolderPicker: NSViewController, NSTableViewDataSource, NSTableViewDe
 
     @objc private func accept() {
         guard mode == .browse, field.stringValue == current.path else { goToPath(); return }
-        let target = subfolders.indices.contains(table.selectedRow) ? subfolders[table.selectedRow] : current
+        let target = selectedFolder ?? current
         cancelPicker()
         choose(target)
     }

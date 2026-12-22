@@ -10,7 +10,7 @@ Viewer opens centered the first time. After you move or resize the window, Viewe
 
 On a fresh checkout or after editing the code yourself, double-click **Start Viewer.command**. It opens Terminal, builds the app if needed, and launches Viewer. Building requires macOS 14 or newer and Xcode.
 
-Press **⇧⌘G** to go directly to a folder. Type or paste a path like `~/Pictures` and press Return. Relative paths start from the current folder, or your home folder on the welcome screen.
+Press **⇧⌘G** to go directly to a folder. Type part of a path like `~/Pic` to see matching folders in name order. Use **↑** or **↓** to change the highlighted match, **Tab** to complete it and see its subfolders, or **Return** to open it. After a trailing slash, Return opens the folder you typed. Relative paths start from the current folder, or your home folder on the welcome screen.
 
 To build and run from Terminal, use the following commands.
 

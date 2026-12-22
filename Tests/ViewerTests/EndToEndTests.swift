@@ -43,6 +43,31 @@ final class EndToEndTests: XCTestCase {
         try await waitFor("new file") { self.count == 101 }
     }
 
+    func testGoToFolderWithSuggestions() async throws {
+        for name in ["Paris", "Park/Walks", "Rome"] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        try writePhoto("Park/Walks/Tree.png")
+
+        // Drive the sheet's field editor in the hidden window, then open its choice in the browser.
+        let picker = FolderPicker(at: root, mode: .jump) { self.browser.openURL($0) }
+        window.contentViewController = picker
+        picker.focusPath()
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        let table = try XCTUnwrap(picker.view.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSTableView }.first)
+        editor.insertText("pa", replacementRange: editor.selectedRange())
+        try await waitFor("matching folders") { table.numberOfRows == 2 }
+        XCTAssertEqual(table.selectedRow, 0)
+        editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
+        editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
+        XCTAssertEqual(editor.string, "Park/")
+        editor.insertText("wa", replacementRange: editor.selectedRange())
+        try await waitFor("nested suggestion") { table.numberOfRows == 1 && table.selectedRow == 0 }
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        window.contentViewController = browser
+        try await waitFor("chosen folder") { self.tile(0)?.file?.name == "Tree.png" }
+    }
+
     func testOpenAPhotoAndStepToTheNext() async throws {
         for index in 1...3 { try writePhoto("Photo \(index).png", width: 100 * index) }
         browser.openURL(root.appendingPathComponent("Photo 1.png"))
