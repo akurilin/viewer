@@ -6,6 +6,8 @@ A small native macOS media browser. Open a folder or drop one onto the window. D
 
 In Finder, double-click **Viewer.app** in this folder. The older location at `build/Viewer.app` points to this same app. If a new build was installed while Viewer was running, reopening it switches to the new build and starts a new session.
 
+Viewer opens centered the first time. After you move or resize the window, Viewer remembers its size and position for the next launch.
+
 On a fresh checkout or after editing the code yourself, double-click **Start Viewer.command**. It opens Terminal, builds the app if needed, and launches Viewer. Building requires macOS 14 or newer and Xcode.
 
 Press **⇧⌘G** to go directly to a folder. Type or paste a path like `~/Pictures` and press Return. Relative paths start from the current folder, or your home folder on the welcome screen.

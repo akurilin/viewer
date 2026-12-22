@@ -3,6 +3,7 @@ import AppKit
 @main
 @MainActor
 final class App: NSObject, NSApplicationDelegate {
+    private static let windowFrameName = "Viewer"
     let browser = Browser()
     private let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 760),
                                   styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
@@ -31,7 +32,9 @@ final class App: NSObject, NSApplicationDelegate {
         let size = window.frame.size
         window.contentViewController = browser
         window.setContentSize(size)
+        // Center on first launch. AppKit restores just the window frame on later launches.
         window.center()
+        window.setFrameAutosaveName(Self.windowFrameName)
         installMenu()
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === self.window, self.window.attachedSheet == nil else { return event }

@@ -11,9 +11,10 @@ without importing anything or leaving a browsing history in Viewer.
   onto the window. Let ⇧⌘G accept absolute paths, paths starting with
   `~` and paths relative to the current folder. Start at home when no
   folder is open.
-- **Browse** in one dark window. Put common places, a link to Volumes
-  and immediate subfolders in a collapsible sidebar. Provide back, forward
-  and parent buttons and a menu of ancestors on the folder name.
+- **Browse** in one dark window. Center it on first launch and restore
+  its last size and position on later launches. Put common places, a link
+  to Volumes and immediate subfolders in a collapsible sidebar. Provide
+  back, forward and parent buttons and a menu of ancestors on the folder name.
 - **Grid** shows square thumbnails with file sizes and video durations.
   Resize tiles with a slider. Default to natural name order so Photo 2
   precedes Photo 10. Offer sorting by name, modification date, creation
@@ -49,8 +50,8 @@ elsewhere preserve selection, scroll position and playback.
 
 Keep navigation, thumbnails, playback positions and undo history in memory.
 Use an in-app folder picker to avoid saving the last directory. Keep no
-catalog, recent-items list or analytics. Save only a folder the user
-explicitly chooses with **Set Starter Folder**. Let them change or remove
+catalog, recent-items list or analytics. The only folder path to save is
+one the user chooses with **Set Starter Folder**. Let them change or remove
 it. A file or folder supplied at launch takes priority. If the starter
 folder is unavailable, show the welcome screen and retain the choice.
 
