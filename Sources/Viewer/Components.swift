@@ -279,7 +279,6 @@ final class Sidebar: WindowSurface, NSTableViewDataSource, NSTableViewDelegate {
         if let parent = folder.parent {
             rows.append(Row(title: "..", icon: "arrow.up", url: parent))
         }
-        if folder.directories.isEmpty { rows.append(Row(title: "No subfolders", icon: "minus")) }
         rows += folder.directories.map { Row(title: $0.lastPathComponent, icon: "folder", url: $0) }
         table.reloadData()
         if let selected, let index = rows.firstIndex(where: { $0.url == selected }) {
