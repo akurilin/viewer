@@ -57,7 +57,7 @@ Moving a file to Trash in Viewer advances to the next item, or the previous one 
 
 ImageIO handles JPEG, HEIC, PNG, TIFF, WebP, AVIF and many camera RAW formats, depending on the installed macOS version. The detail view also plays animated GIFs. AVFoundation and AVKit handle supported video codecs, including H.264 and HEVC in MP4 and MOV.
 
-Viewer can use two optional tools already present on a Mac when native decoding fails. It loads the matching-architecture VLC 3 library inside `/Applications/VLC.app` for additional video playback, including MKV. For additional video thumbnails it looks for FFmpeg with the `fd` input protocol in `/opt/homebrew/bin` or `/usr/local/bin`. Neither is bundled. Unsupported or damaged files may have no preview or may fail to play.
+Video thumbnails, hover previews and playback use the codecs available in macOS. Unsupported or damaged videos may appear in the grid without a preview and fail to play.
 
 ## Privacy and performance
 

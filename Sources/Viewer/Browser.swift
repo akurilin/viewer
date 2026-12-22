@@ -35,12 +35,11 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     private var navigation = Navigation()
     private var scan: Task<(Folder, FolderMonitor?), Error>?
     private var monitor: FolderMonitor?
-    private var sorting: Task<([Media], Int?)?, Never>?
-    private var focused: Int?
+    private var sorting: Task<[Media]?, Never>?
     /// Which way the arrow keys last moved, so the viewer decodes the right neighbor early.
     private var direction = 1
-    /// A file opened directly. It is on screen before the listing of its folder arrives.
-    private var opened: Media?
+    /// Keep the Finder selection even if Escape closes the detail view during the scan.
+    private var pendingReveal: Media?
     private var sidebarVisible = true
     private let starter: StarterFolder
 
@@ -192,7 +191,15 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     private func browse(_ url: URL, via move: Navigation.Move = .open, opening file: Media? = nil) {
         grid.stopPreview()
         scan?.cancel()
-        if let file { showBeforeListing(file) } else { spinner.startAnimation(nil) }
+        if let file {
+            // Show the requested file immediately. The grid still belongs to the previous folder.
+            sorting?.cancel()
+            spinner.stopAnimation(nil)
+            pendingReveal = file
+            showDetail(file)
+        } else {
+            spinner.startAnimation(nil)
+        }
         let task = Task.detached(priority: .userInitiated) { [recursive = includeSubfolders] in
             let directory = url.standardizedFileURL
             let monitor = FolderMonitor(directory, recursive: recursive)
@@ -208,9 +215,13 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
             case .failure(let error):
                 alert(error.localizedDescription)
                 includeSubfolders = self.folder?.recursive ?? false
-                if opened != nil { restoreGrid() }
+                if pendingReveal != nil {
+                    pendingReveal = nil
+                    dismissDetail()
+                    refresh(live: true)
+                }
             case .success(let (folder, watcher)):
-                opened = file
+                pendingReveal = file
                 if file == nil { dismissDetail() }
                 navigation.visit(folder.url, via: move)
                 self.folder = folder
@@ -238,54 +249,25 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         }
     }
 
-    // Listing and sorting a folder of 50,000 files takes most of a second. Show the file
-    // that was asked for right away, as a list of one, and let refresh fill in the rest.
-    private func showBeforeListing(_ file: Media) {
-        sorting?.cancel()
-        spinner.stopAnimation(nil)
-        opened = file
-        files = [file]
-        grid.deselectAll(nil)
-        grid.reloadData()
-        showDetail(0)
-    }
-
-    // The file's folder can't be listed. Go back to the previous one, still in memory.
-    private func restoreGrid() {
-        opened = nil
-        dismissDetail()
-        files = []
-        grid.reloadData()
-        refresh()
-    }
-
     private func refresh(live: Bool = false) {
-        // While a scan for an opened file is running, `folder` is still the previous one.
-        guard let folder, opened == nil || scan == nil else { return }
+        guard let folder, pendingReveal == nil || scan == nil else { return }
         sorting?.cancel()
-        // Downloads also receives unrelated files. Compare the filtered results off
-        // the main thread so those events never disturb the grid or a hover preview.
-        let previous = live && opened == nil ? files : nil
-        let task = Task.detached(priority: .userInitiated) { [options, opened] () -> ([Media], Int?)? in
+        // Ignore unrelated changes in folders like Downloads without disturbing hover playback.
+        let previous = live && pendingReveal == nil ? files : nil
+        let task = Task.detached(priority: .userInitiated) { [options] in
             let sorted = options.apply(to: folder.files)
-            if sorted == previous { return nil }
-            // Names are far cheaper to compare than URLs, but can repeat across subfolders.
-            return (sorted, opened.flatMap { file in
-                sorted.firstIndex { $0.name == file.name && $0.url.standardizedFileURL == file.url.standardizedFileURL }
-            })
+            return sorted == previous ? nil : sorted
         }
         sorting = task
         Task {
-            guard let (sorted, openedIndex) = await task.value, !task.isCancelled else { return }
-            let revealing = opened != nil
-            opened = nil
-            // Track the open item by URL so an insertion before it never restarts playback.
-            var next: Int?
-            if let focused {
-                next = openedIndex ?? (live ? sorted.firstIndex { $0.url == files[focused].url } : nil)
+            guard let sorted = await task.value, !task.isCancelled else { return }
+            // Both a Finder open and a live refresh attach the displayed file to its new position.
+            let position = (detail.file ?? pendingReveal).flatMap { file in
+                let url = file.url.standardizedFileURL
+                return sorted.firstIndex { $0.name == file.name && $0.url.standardizedFileURL == url }
             }
-            let edited = next.map { !sorted[$0].hasSameContent(as: files[focused!]) } ?? false
-            if next == nil { dismissDetail() }
+            pendingReveal = nil
+            if position == nil { dismissDetail() }
             let selection = grid.selectionIndexPaths.first.map { files[$0.item].url }
             let origin = scroll.contentView.bounds.origin
             grid.stopPreview()
@@ -293,11 +275,10 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
             // Reload before any layout. A pending pass would ask for items of the old, longer list.
             grid.deselectAll(nil)
             grid.reloadData()
-            if let next {
-                focused = next
-                detail.updatePosition(index: next, total: files.count)
-                if edited { detail.reload(files[next]) }
-                detail.upcoming = upcoming(from: next)
+            if let position, let displayed = detail.file {
+                if !files[position].hasSameContent(as: displayed) { detail.reload(files[position]) }
+                detail.updatePosition(index: position, total: files.count)
+                detail.upcoming = upcoming(from: position)
             }
             count.stringValue = "\(files.count.formatted()) \(files.count == 1 ? "item" : "items")"
             filter.active = options.kind != nil
@@ -320,11 +301,11 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
                 }
             } else {
                 grid.scroll(.zero)
-                if focused == nil { view.window?.makeFirstResponder(grid) }
+                if detail.isHidden { view.window?.makeFirstResponder(grid) }
             }
             // Escape can close the opened file before its folder is listed. Keep it selected.
-            if revealing, focused == nil, let openedIndex {
-                let path = IndexPath(item: openedIndex, section: 0)
+            if detail.isHidden, let position {
+                let path = IndexPath(item: position, section: 0)
                 grid.selectionIndexPaths = [path]
                 grid.scrollToItems(at: [path], scrollPosition: .centeredVertically)
             }
@@ -332,14 +313,14 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     }
 
     @objc func toggleSidebar() {
-        guard folder != nil, focused == nil else { return }
+        guard folder != nil, detail.isHidden else { return }
         sidebarVisible.toggle()
         sidebar.isHidden = !sidebarVisible
         view.needsLayout = true
     }
 
     @objc func toggleSubfolders(_ sender: Any?) {
-        guard let folder, focused == nil else { return }
+        guard let folder, detail.isHidden else { return }
         // Toggling again during a long scan cancels it.
         includeSubfolders.toggle()
         browse(folder.url, via: .reload)
@@ -460,12 +441,15 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
 
     private func showDetail(_ index: Int) {
         guard files.indices.contains(index) else { return }
+        showDetail(files[index], at: index)
+    }
+
+    private func showDetail(_ file: Media, at index: Int? = nil) {
         grid.stopPreview()
         scroll.isHidden = true
-        focused = index
-        let file = files[index]
-        detail.show(file, title: title(for: file), index: index, total: files.count, placeholder: thumbnails.cached(file)?.image)
-        detail.upcoming = upcoming(from: index)
+        let title = index == nil ? file.name : title(for: file)
+        detail.show(file, title: title, index: index, total: files.count, placeholder: thumbnails.cached(file)?.image)
+        detail.upcoming = index.flatMap { upcoming(from: $0) }
         view.needsLayout = true
         view.window?.makeFirstResponder(nil)
     }
@@ -475,24 +459,25 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     }
 
     private func step(_ delta: Int) {
-        guard let focused else { return }
+        guard let focused = detail.index else { return }
         direction = delta
         showDetail(focused + delta)
     }
 
     private func dismissDetail() {
-        guard let index = focused else { return }
+        guard !detail.isHidden else { return }
+        let index = detail.index
         detail.finish()
         direction = 1
         scroll.isHidden = false
         view.needsLayout = true
-        focused = nil
+        view.window?.makeFirstResponder(grid)
+        guard let index else { return }
         let path = IndexPath(item: index, section: 0)
         grid.selectionIndexPaths = [path]
         if !grid.visibleRect.contains(gridLayout.metrics.frame(index)) {
             grid.scrollToItems(at: [path], scrollPosition: .centeredVertically)
         }
-        view.window?.makeFirstResponder(grid)
     }
 
     func handleKey(_ event: NSEvent) -> Bool {
@@ -504,7 +489,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         }
         guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
               let key = event.charactersIgnoringModifiers else { return false }
-        if focused != nil {
+        if !detail.isHidden {
             switch key {
             case "\u{1B}", "\r": dismissDetail()
             case "\u{F702}": step(-1)
@@ -539,13 +524,13 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
 
 extension Browser: NSMenuItemValidation {
     private var currentFile: Media? {
-        guard let index = focused ?? grid.selectionIndexPaths.first?.item,
+        guard let index = detail.index ?? grid.selectionIndexPaths.first?.item,
               files.indices.contains(index) else { return nil }
         return files[index]
     }
 
     private var canChangeFiles: Bool {
-        !changingFiles && scan == nil && opened == nil && view.window?.attachedSheet == nil
+        !changingFiles && scan == nil && pendingReveal == nil && view.window?.attachedSheet == nil
     }
 
     func trashItem(for file: Media? = nil) -> NSMenuItem {
@@ -570,7 +555,7 @@ extension Browser: NSMenuItemValidation {
         case #selector(moveToTrash(_:)): return canChangeFiles && currentFile != nil
         case #selector(toggleSubfolders(_:)):
             menuItem.state = includeSubfolders ? .on : .off
-            return folder != nil && focused == nil
+            return folder != nil && detail.isHidden
         case #selector(undoTrash(_:)): return canChangeFiles && !trashHistory.isEmpty
         default: return true
         }
@@ -603,10 +588,10 @@ extension Browser: NSMenuItemValidation {
 
     // Keep culling in the same view, falling back to the previous item at the end.
     private func advancePastSelection() {
-        guard let index = focused ?? grid.selectionIndexPaths.first?.item else { return }
+        guard let index = detail.index ?? grid.selectionIndexPaths.first?.item else { return }
         let next = index + 1 < files.count ? index + 1 : index - 1
         guard next >= 0 else { dismissDetail(); return }
-        if focused != nil {
+        if !detail.isHidden {
             showDetail(next)
         } else {
             grid.selectionIndexPaths = [IndexPath(item: next, section: 0)]

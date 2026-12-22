@@ -80,11 +80,11 @@ final class Detail: WindowSurface {
     private let message = label("", size: 15, color: .secondaryLabelColor)
     private let scroll = NSScrollView()
     private let photo = ZoomPhoto()
-    private let extra = ExtraPlayer()
     private let playerView = AVPlayerView()
     private var video: LoopingVideo?
     let poster = Poster()
-    private var file: Media?
+    private(set) var file: Media?
+    private(set) var index: Int?
     private var load: Task<Void, Never>?
     private var loadingOriginal = false
     private var shown: Photo?
@@ -113,7 +113,7 @@ final class Detail: WindowSurface {
         playerView.showsFullScreenToggleButton = false
         spinner.style = .spinning
         spinner.isDisplayedWhenStopped = false
-        [close, previous, next, zoom, name, counter, scroll, playerView, extra, poster, message, spinner].forEach(addSubview)
+        [close, previous, next, zoom, name, counter, scroll, playerView, poster, message, spinner].forEach(addSubview)
         isHidden = true
         // Zooming by pinch, double-tap or key all move the clip view.
         scroll.contentView.postsBoundsChangedNotifications = true
@@ -151,7 +151,6 @@ final class Detail: WindowSurface {
         }
         playerView.frame = area
         poster.frame = area
-        extra.frame = area
         message.frame = CGRect(x: 16, y: area.midY - 10, width: w - 32, height: 24)
         spinner.frame = CGRect(x: area.midX - 12, y: area.midY - 12, width: 24, height: 24)
     }
@@ -171,7 +170,6 @@ final class Detail: WindowSurface {
     }
 
     func stop() {
-        extra.stop()
         load?.cancel()
         load = nil
         loadingOriginal = false
@@ -180,6 +178,7 @@ final class Detail: WindowSurface {
         video = nil
         playerView.player = nil
         file = nil
+        index = nil
         upcoming = nil
         shown = nil
         photo.clear()
@@ -195,13 +194,15 @@ final class Detail: WindowSurface {
         isHidden = true
     }
 
-    func updatePosition(index: Int, total: Int) {
-        counter.stringValue = "\(index + 1) / \(total)"
-        previous.isEnabled = index > 0
-        next.isEnabled = index + 1 < total
+    func updatePosition(index: Int?, total: Int) {
+        self.index = index
+        // A file opened from Finder can be on screen before its neighbors are known.
+        counter.stringValue = index.map { "\($0 + 1) / \(total)" } ?? ""
+        previous.isEnabled = index.map { $0 > 0 } ?? false
+        next.isEnabled = index.map { $0 + 1 < total } ?? false
     }
 
-    func show(_ file: Media, title: String, index: Int, total: Int, placeholder: CGImage?) {
+    func show(_ file: Media, title: String, index: Int?, total: Int, placeholder: CGImage?) {
         stop()
         self.file = file
         isHidden = false
@@ -228,16 +229,11 @@ final class Detail: WindowSurface {
             observation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
                 Task { @MainActor in
                     guard let self, self.playerView.player?.currentItem === item else { return }
-                    if item.status != .unknown { self.spinner.stopAnimation(nil) }
+                    if item.status == .readyToPlay { self.spinner.stopAnimation(nil) }
                     if item.status == .failed {
                         self.video = nil
                         self.playerView.player = nil
-                        self.playerView.isHidden = true
-                        self.spinner.startAnimation(nil)
-                        self.extra.start(file.url) { [weak self] in
-                            self?.spinner.stopAnimation(nil)
-                            self?.poster.show(nil)
-                        } failed: { [weak self] in self?.fail() }
+                        self.fail()
                     }
                 }
             }
@@ -319,7 +315,7 @@ final class Detail: WindowSurface {
     }
 
     func togglePlayback() {
-        guard let player = playerView.player else { extra.toggle(); return }
+        guard let player = playerView.player else { return }
         if player.rate > 0 {
             player.pause()
         } else {

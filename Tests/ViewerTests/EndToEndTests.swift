@@ -47,6 +47,7 @@ final class EndToEndTests: XCTestCase {
         for index in 1...3 { try writePhoto("Photo \(index).png", width: 100 * index) }
         browser.openURL(root.appendingPathComponent("Photo 1.png"))
         XCTAssertFalse(detail.isHidden)
+        XCTAssertEqual(count, 0, "Opening a photo should leave the grid untouched until its folder is ready.")
         let photo = try XCTUnwrap(detail.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? ZoomPhoto }.first)
         try await waitFor("photo and its folder") { photo.imageSize?.width == 100 && self.count == 3 }
 

@@ -44,7 +44,6 @@ final class VideoPreview: NSView {
     private var video: LoopingVideo?
     private let movie = AVPlayerLayer()
     private let timeline = Timeline()
-    private var extra: ExtraPlayer?
     private var timer: Timer?
     private var seeking = false
     private var paused = false
@@ -92,7 +91,6 @@ final class VideoPreview: NSView {
         timer = nil
         video = nil
         movie.player = nil
-        extra?.stop()
         removeFromSuperview()
     }
 
@@ -115,49 +113,20 @@ final class VideoPreview: NSView {
     }
 
     private func tick() {
-        let duration: Double
-        let elapsed: Double
-        if let extra {
-            guard let times = extra.previewTimes() else { return }
-            duration = times.duration
-            elapsed = times.elapsed
-        } else {
-            guard let item = video?.player.currentItem else { return }
-            if item.status == .failed {
-                video = nil
-                movie.player = nil
-                let fallback = ExtraPlayer(preview: true)
-                extra = fallback
-                paused = false
-                fallback.frame = bounds
-                fallback.autoresizingMask = [.width, .height]
-                addSubview(fallback, positioned: .below, relativeTo: timeline)
-                fallback.start(url, ready: {}, failed: { [weak self] in self?.stop() })
-                return
-            }
-            guard item.status == .readyToPlay else { return }
-            duration = item.duration.seconds
-            elapsed = item.currentTime().seconds
-        }
+        guard let player = video?.player, let item = player.currentItem else { return }
+        if item.status == .failed { stop(); return }
+        guard item.status == .readyToPlay else { return }
+        let duration = item.duration.seconds
+        let elapsed = item.currentTime().seconds
         guard duration.isFinite, duration > 0, elapsed.isFinite else { return }
         timeline.duration = duration
         timeline.progress = min(1, max(0, elapsed / duration))
 
         if paused != scrub.dragging {
             paused = scrub.dragging
-            if let extra { extra.pausePreview(paused) }
-            else if paused { video?.player.pause() }
-            else { video?.player.play() }
+            if paused { player.pause() } else { player.play() }
         }
-        guard !seeking else { return }
-        if let seconds = scrub.takeSeek(duration: duration) {
-            if let extra { extra.seekPreview(to: seconds) }
-            else { seek(to: seconds) }
-        }
-    }
-
-    private func seek(to seconds: Double) {
-        guard let player = video?.player else { return }
+        guard !seeking, let seconds = scrub.takeSeek(duration: duration) else { return }
         seeking = true
         let position = CMTime(seconds: seconds, preferredTimescale: 600)
         // Use a nearby frame while dragging, then land exactly when the button comes up.

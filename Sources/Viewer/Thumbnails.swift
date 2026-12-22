@@ -5,7 +5,7 @@ import ImageIO
 struct Preview {
     let image: CGImage?
     var duration: String?
-    /// A small embedded preview, shown until the sharp one is ready.
+    /// A cached or embedded preview, shown until the sharp one is ready.
     var interim = false
 
     var longSide: Int { image.map { max($0.width, $0.height) } ?? 0 }
@@ -82,7 +82,6 @@ struct Preview {
         } onCancel: {
             generator.cancelAllCGImageGeneration()
         }
-        if frame == nil && !Task.isCancelled { return Preview(image: await ExtraFrame.read(url, limit: limit)) }
         return Preview(image: frame, duration: time > 0 ? clockText(time) : nil)
     }
 
@@ -114,7 +113,6 @@ final class Thumbnails {
         let limit: Int
         let finish: (Preview) -> Void
         var sharpening = false
-        var delivered = 0
     }
 
     private let cache = NSCache<NSURL, Box>()
@@ -161,11 +159,11 @@ final class Thumbnails {
             return nil
         }
         var job = Job(id: UUID(), file: file, limit: limit, finish: finish)
-        // A smaller copy from before a resize beats an empty tile.
+        // A cached tile already has a placeholder. Skip the embedded preview on resize.
         if var smaller = self.cached(file) {
             smaller.interim = true
-            job.delivered = smaller.longSide
             finish(smaller)
+            job.sharpening = true
         }
         pending.append(job)
         pump(file.kind)
@@ -203,14 +201,12 @@ final class Thumbnails {
                     let box = Box(preview, file: job.file, limit: limit)
                     cache.setObject(box, forKey: job.file.url as NSURL, cost: image.bytesPerRow * image.height)
                 }
-                if !task.isCancelled {
+                // Keep the placeholder if decoding a sharper copy fails.
+                if !task.isCancelled, preview.image != nil || !job.sharpening {
+                    job.finish(preview)
                     if preview.interim {
-                        if preview.longSide > job.delivered { job.finish(preview) }
-                        job.delivered = max(job.delivered, preview.longSide)
                         job.sharpening = true
                         pending.append(job)
-                    } else if preview.image != nil || job.delivered == 0 {
-                        job.finish(preview)
                     }
                 }
                 pump(kind)
