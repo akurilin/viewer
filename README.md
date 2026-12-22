@@ -16,7 +16,7 @@
 
 **Which frame is sharpest?** Use **←** and **→** to flip through a burst. Viewer gets the next shot ready while you look at this one. Press **Z** to check focus and **I** to compare the camera settings behind each shot. **Esc** takes you back to the same shot in the grid.
 
-![Viewer showing Vestrahorn at dusk with the photo info overlay listing exposure, camera, lens and location](docs/screenshots/photo.jpg)
+![Viewer showing Vestrahorn at dusk with the photo info overlay listing exposure, camera, lens and location](docs/screenshots/photo-info.jpg)
 
 ## Keep the good ones
 

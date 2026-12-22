@@ -56,7 +56,7 @@ struct Screenshots {
         try waitFor("full photo and info overlay") {
             (photo.imageSize?.width ?? 0) >= size.width && !info.isHidden
         }
-        try capture(window, to: output.appendingPathComponent("photo.jpg"))
+        try capture(window, to: output.appendingPathComponent("photo-info.jpg"))
         try scrub(in: window, directory: album.deletingLastPathComponent())
     }
 
