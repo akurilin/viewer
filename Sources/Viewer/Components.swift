@@ -215,6 +215,7 @@ final class Sidebar: WindowSurface, NSTableViewDataSource, NSTableViewDelegate {
     private var rows = [Row]()
     private var current: URL?
     var go: ((URL) -> Void)?
+    var hasFocus: Bool { window?.firstResponder === table }
 
     init() {
         super.init(frame: .zero)
@@ -230,7 +231,7 @@ final class Sidebar: WindowSurface, NSTableViewDataSource, NSTableViewDelegate {
         table.dataSource = self
         table.delegate = self
         table.target = self
-        table.action = #selector(clickRow)
+        table.doubleAction = #selector(openFolder)
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -265,6 +266,8 @@ final class Sidebar: WindowSurface, NSTableViewDataSource, NSTableViewDelegate {
 
     func update(_ folder: Folder) {
         let changedFolder = current != folder.url
+        // Keep the selection on the same folder when a live update shifts the rows.
+        let selected = !changedFolder && table.selectedRow >= 0 ? rows[table.selectedRow].url : folder.url
         current = folder.url
         updateStarterLink()
         rows = [Row(title: "Places")]
@@ -273,22 +276,21 @@ final class Sidebar: WindowSurface, NSTableViewDataSource, NSTableViewDelegate {
         if folder.directories.isEmpty { rows.append(Row(title: "No subfolders", icon: "minus")) }
         rows += folder.directories.map { Row(title: $0.lastPathComponent, icon: "folder", url: $0) }
         table.reloadData()
+        if let selected, let index = rows.firstIndex(where: { $0.url == selected }) {
+            table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+        } else {
+            table.deselectAll(nil)
+        }
         if changedFolder { table.scrollRowToVisible(0) }
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { rows[row].icon == nil ? 36 : 31 }
-    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { rows[row].url != nil }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row index: Int) -> NSView? {
         let row = rows[index]
         let cell = NSTableCellView()
-        let selected = row.url == current
-        if selected {
-            cell.wantsLayer = true
-            cell.layer?.backgroundColor = Style.tint.withAlphaComponent(0.16).cgColor
-            cell.layer?.cornerRadius = 7
-        }
         let heading = row.icon == nil
         let field = label(row.title, size: heading ? 11 : 13, weight: heading ? .semibold : .regular,
                           color: row.url == nil ? .secondaryLabelColor : .labelColor)
@@ -305,7 +307,7 @@ final class Sidebar: WindowSurface, NSTableViewDataSource, NSTableViewDelegate {
         return cell
     }
 
-    @objc private func clickRow() {
+    @objc private func openFolder() {
         guard rows.indices.contains(table.clickedRow), let url = rows[table.clickedRow].url else { return }
         go?(url)
     }

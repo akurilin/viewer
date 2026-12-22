@@ -13,7 +13,8 @@ without importing anything or leaving a browsing history in Viewer.
   folder is open.
 - **Browse** in one dark window. Center it on first launch and restore
   its last size and position on later launches. Put common places, a link
-  to Volumes and immediate subfolders in a collapsible sidebar. Provide
+  to Volumes and immediate subfolders in a collapsible sidebar. Select a
+  sidebar folder with one click and open it with a double-click. Provide
   back, forward and parent buttons and a menu of ancestors on the folder name.
 - **Grid** shows square thumbnails with file sizes and video durations.
   Resize tiles with a slider. Default to natural name order so Photo 2

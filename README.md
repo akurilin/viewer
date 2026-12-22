@@ -1,6 +1,6 @@
 # Viewer
 
-A small native macOS media browser. Open a folder or drop one onto the window. Desktop, Downloads, Dropbox and other common locations are one click away in the sidebar. Viewer reads one level at a time unless you include subfolders, so opening a parent folder does not start scanning an entire drive.
+A small native macOS media browser. Open a folder or drop one onto the window. In the sidebar, click a place or subfolder once to select it and double-click to open it. Viewer reads one level at a time unless you include subfolders, so opening a parent folder does not start scanning an entire drive.
 
 ## Start Viewer
 

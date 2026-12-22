@@ -524,6 +524,8 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
 
 extension Browser: NSMenuItemValidation {
     private var currentFile: Media? {
+        // Selecting a sidebar folder must not target a previously selected photo for Trash.
+        guard !sidebar.hasFocus else { return nil }
         guard let index = detail.index ?? grid.selectionIndexPaths.first?.item,
               files.indices.contains(index) else { return nil }
         return files[index]
