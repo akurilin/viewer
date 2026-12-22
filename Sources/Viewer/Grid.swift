@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 
 struct GridMetrics {
     static let gap: CGFloat = 6
@@ -147,13 +148,19 @@ final class MediaGrid: NSCollectionView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2, let path = indexPathForItem(at: convert(event.locationInWindow, from: nil)) {
+        // Let selection gestures work across the entire tile, including a video's timeline.
+        if !event.modifierFlags.intersection([.command, .shift]).isEmpty {
+            super.mouseDown(with: event)
+        } else if event.clickCount == 2, let path = indexPathForItem(at: convert(event.locationInWindow, from: nil)) {
             show?(path.item)
         } else {
             track(event)
             if preview?.press() != true { super.mouseDown(with: event) }
         }
     }
+
+    // Keep the move-only operation even if a selection modifier is still down.
+    override func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
 
     override func mouseDragged(with event: NSEvent) {
         guard let preview, preview.dragging else { super.mouseDragged(with: event); return }
@@ -168,8 +175,8 @@ final class MediaGrid: NSCollectionView {
     }
 
     override func keyDown(with event: NSEvent) {
-        if [" ", "\r"].contains(event.charactersIgnoringModifiers), let path = selectionIndexPaths.first {
-            show?(path.item)
+        if [" ", "\r"].contains(event.charactersIgnoringModifiers), let index = selectionIndexes.first {
+            show?(index)
         } else {
             super.keyDown(with: event)
         }
@@ -248,6 +255,20 @@ final class Tile: NSCollectionViewItem {
             view.layer?.backgroundColor = isSelected ? NSColor.controlAccentColor.cgColor : nil
             view.needsLayout = true
         }
+    }
+
+    // AppKit's default drag image reads imageView, but our tiles draw into a layer.
+    override var draggingImageComponents: [NSDraggingImageComponent] {
+        guard let file else { return [] }
+        let icon = NSDraggingImageComponent(key: .icon)
+        if let image = queue?.cached(file)?.image {
+            icon.contents = image
+            icon.frame = AVMakeRect(aspectRatio: CGSize(width: image.width, height: image.height), insideRect: view.bounds)
+        } else {
+            icon.contents = NSWorkspace.shared.icon(forFile: file.url.path)
+            icon.frame = view.bounds
+        }
+        return [icon]
     }
 
     func bind(_ media: Media, title: String, queue: Thumbnails) {

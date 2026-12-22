@@ -58,6 +58,10 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         grid.collectionViewLayout = gridLayout
         grid.backgroundColors = [.clear]
         grid.isSelectable = true
+        grid.allowsMultipleSelection = true
+        // Finder moves the originals. Viewer only opens incoming drags from other apps.
+        grid.setDraggingSourceOperationMask(.move, forLocal: false)
+        grid.setDraggingSourceOperationMask([], forLocal: true)
         grid.register(Tile.self, forItemWithIdentifier: Tile.reuseID)
         grid.dataSource = self
         grid.delegate = self
@@ -268,7 +272,8 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
             }
             pendingReveal = nil
             if position == nil { dismissDetail() }
-            let selection = grid.selectionIndexPaths.first.map { files[$0.item].url }
+            // Keep every selected file that survives a live refresh, even if its row changes.
+            let selection = live ? Set(grid.selectionIndexes.map { files[$0].url }) : []
             let origin = scroll.contentView.bounds.origin
             grid.stopPreview()
             files = sorted
@@ -296,8 +301,8 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
             if live {
                 grid.layoutSubtreeIfNeeded()
                 grid.scroll(origin)
-                if let selection, let index = files.firstIndex(where: { $0.url == selection }) {
-                    grid.selectionIndexPaths = [IndexPath(item: index, section: 0)]
+                if !selection.isEmpty {
+                    grid.selectionIndexes = IndexSet(files.indices.filter { selection.contains(files[$0].url) })
                 }
             } else {
                 grid.scroll(.zero)
@@ -506,6 +511,17 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
 
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { files.count }
 
+    func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
+        guard canChangeFiles else { return nil }
+        return files[indexPath.item].url as NSURL
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession,
+                        willBeginAt screenPoint: NSPoint, forItemsAt indexPaths: Set<IndexPath>) {
+        grid.stopPreview()
+        session.draggingFormation = .stack
+    }
+
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
         let tile = collectionView.makeItem(withIdentifier: Tile.reuseID, for: indexPath) as! Tile
         let file = files[indexPath.item]
@@ -526,7 +542,9 @@ extension Browser: NSMenuItemValidation {
     private var currentFile: Media? {
         // Selecting a sidebar folder must not target a previously selected photo for Trash.
         guard !sidebar.hasFocus else { return nil }
-        guard let index = detail.index ?? grid.selectionIndexPaths.first?.item,
+        // Trash acts on a single file. Never pick an arbitrary member of a drag selection.
+        guard detail.index != nil || grid.selectionIndexes.count == 1,
+              let index = detail.index ?? grid.selectionIndexes.first,
               files.indices.contains(index) else { return nil }
         return files[index]
     }

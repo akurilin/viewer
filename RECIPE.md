@@ -20,6 +20,9 @@ without importing anything or leaving a browsing history in Viewer.
   Resize tiles with a slider. Default to natural name order so Photo 2
   precedes Photo 10. Offer sorting by name, modification date, creation
   date, size or type in either direction. Filter to images or videos.
+- **Move files to Finder** by dragging one thumbnail or a group selected
+  with ⌘-click, ⇧-click or ⌘A. Offer only a move regardless of modifier
+  keys. Let Finder move the files and the folder watcher update the grid.
 - **Include Subfolders** (⇧⌘S) combines the whole tree in one grid.
   Show relative paths in the viewer so repeated names like
   `Italy/IMG_0001.jpg` and `Spain/IMG_0001.jpg` are easy to distinguish.

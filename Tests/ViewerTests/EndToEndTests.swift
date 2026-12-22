@@ -77,6 +77,33 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(player.rate, 0)
     }
 
+    func testMoveGridSelectionToAnotherFolder() async throws {
+        let destination = root.appendingPathComponent("Picks", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let picks = ["Photo 2.png", "Photo 3.png"]
+        for name in picks { try writePhoto(name) }
+        browser.openURL(root)
+        try await waitFor("photos") { self.count == picks.count }
+        grid.selectAll(nil)
+
+        // A new file sorts ahead of the selection before we start dragging.
+        try writePhoto("Photo 1.png")
+        try await waitFor("new photo") { self.count == 3 }
+
+        // Stand in for Finder and move the files supplied by the grid's drag writers.
+        let urls = try grid.selectionIndexPaths.map { path in
+            let writer = try XCTUnwrap(grid.delegate?.collectionView?(grid, pasteboardWriterForItemAt: path))
+            let string = try XCTUnwrap(writer.pasteboardPropertyList(forType: .fileURL) as? String)
+            return try XCTUnwrap(URL(string: string))
+        }
+        XCTAssertEqual(urls.map(\.lastPathComponent).sorted(), picks)
+        for url in urls {
+            try FileManager.default.moveItem(at: url, to: destination.appendingPathComponent(url.lastPathComponent))
+        }
+        try await waitFor("moved selection") { self.count == 1 }
+        XCTAssertEqual(tile(0)?.file?.name, "Photo 1.png")
+    }
+
     func testMoveToTrashAndUndo() async throws {
         for index in 1...2 { try writePhoto("Viewer-test-\(index)-\(suite).png") }
         browser.openURL(root)

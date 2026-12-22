@@ -44,10 +44,12 @@ Moving a file to Trash in Viewer advances to the next item, or the previous one 
 | Resize thumbnails | Toolbar slider |
 | Include or leave out subfolders | ⇧⌘S or the stack button at the upper right |
 | Sort and filter | Two menus at the upper right |
+| Select multiple files | ⌘-click individual thumbnails, ⇧-click to extend the selection, or ⌘A to select all |
+| Move files to a Finder folder | Drag any selected thumbnail into the folder. Viewer only offers a move, even with modifier keys held. For videos, drag above the timeline. |
 | Preview a video silently | Hover over its thumbnail |
 | Jump or scrub in a preview | Hover over the bottom 20% to reveal the timeline. Click to jump or drag to scrub. Release to resume. |
 | Open an item | Double-click, Return or Space |
-| Move the selected or open item to Trash | ⌘Delete (Backspace), or right-click a thumbnail and choose Move to Trash |
+| Move one selected or open item to Trash | ⌘Delete (Backspace), or right-click a thumbnail and choose Move to Trash |
 | Undo Move to Trash | ⌘Z or click Undo in the popup |
 | Previous or next item | ← or → |
 | Zoom a photo | Pinch, double-click or Z |

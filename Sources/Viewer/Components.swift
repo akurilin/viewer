@@ -142,7 +142,9 @@ final class TrashNotice: Surface {
 final class DropSurface: WindowSurface {
     var open: ((URL) -> Void)?
     private func url(_ sender: NSDraggingInfo) -> URL? {
-        (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first
+        // Releasing a drag back over Viewer should leave the grid alone.
+        guard !(sender.draggingSource is MediaGrid) else { return nil }
+        return (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first
     }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard url(sender) != nil else { return [] }
