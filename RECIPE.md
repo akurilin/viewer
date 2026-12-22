@@ -1,227 +1,213 @@
 # Viewer
 
-Build a native macOS app for reviewing thousands of photos and videos
-in ordinary folders. Read files directly. There is no import, catalog
-or editing workflow.
+Viewer is a native macOS app for reviewing thousands of photos and videos
+in ordinary folders. A photographer can compare shots from a burst, check
+focus and exposure, drag keepers into a Finder folder and send rejects to
+the Mac’s Trash. Viewer works directly on the originals. There’s no import
+step, catalog or editor.
 
-## A review session
+## A photo can open before its folder
 
-Open `Trip/Photo 2.jpg` from Finder. The photo appears while Viewer lists
-the folder. When the counter appears, press → for `Photo 10.jpg`, Z to
-check focus and Esc to find that shot selected in the grid.
+When a user opens `Trip/Photo 2.jpg` from Finder, Viewer can display
+the photo right away. It needs the rest of `Trip` only to answer questions
+like “Which photo comes next?” The photo decoder and the folder scan
+start independently. The grid can still be empty when the photo appears.
 
-Turn on **Include Subfolders**. Two cameras both produced `IMG_0001.jpg`.
-Hover to see which folder each came from. Drag keepers to Finder, select
-a range of rejects and press ⌘Delete. One ⌘Z puts the whole group back
-in its original folders.
+Once the sorted folder arrives, Viewer matches the open file by path.
+The counter and arrow controls become available, along with file operations.
+In a folder containing just `Photo 2.jpg` and `Photo 10.jpg`, the counter
+reads **1 / 2**. The right arrow advances to Photo 10. Esc returns to the
+grid with Photo 10 selected. Even if the user presses Esc before the scan
+finishes, the grid reveals the requested photo when it’s ready.
 
-## Window and navigation
+## The window and its folders
 
-Use one dark, resizable AppKit window. Center it on first launch, remember
-its frame, support full screen (⌃⌘F) and quit when it closes. Center a
-stack of sunset mountain photos, a drop hint and a blue **Open Folder…**
-button on the welcome screen. Use the same landscape for the app icon.
-When browsing, frame the grid with a lighter left sidebar and top toolbar.
+Viewer has one dark, resizable AppKit window. It opens centered the first
+time, remembers its frame and supports full screen (⌃⌘F). Closing the
+window quits Viewer. The welcome screen pairs a stack of sunset
+mountain photos with a drop hint and a blue **Open Folder…** button.
+The app icon shares the landscape. A compact toolbar and a lighter left
+sidebar frame the grid during browsing.
 
-| Action | Behavior |
+| Feature | Behavior |
 | --- | --- |
-| Open | Accept a folder, image or video from Finder, a drop or the first path argument. Opening a file clears the media filter. ⌘O opens an in-app folder picker to avoid the system panel’s last-directory bookmark. |
-| Go to Folder (⇧⌘G) | Accept absolute paths, `file://` URLs, `~` and paths relative to the current folder or home. Suggest folders by case-insensitive prefix in natural order. Highlight an exact match or the first result. ↑/↓ select, Tab completes with a slash and Return opens the selection. With a trailing slash and no selection, open the typed folder. |
-| Sidebar (⌘S) | List Home, Desktop, Downloads, Pictures, Movies, Dropbox if present and Volumes. Under Subfolders show `..` when a parent exists, then immediate children. Click to select, double-click to open. |
-| Navigate | Back and Forward use toolbar buttons, `⌘[` and `⌘]`, or mouse buttons 4 and 5. Go up with the parent button or ⌘↑. Click the folder name for ancestors. Explain a failed open and preserve the previous grid and history. |
-| Set Starter Folder | Use the bottom-left link to set, revisit, replace or remove a default folder. Launch priority is Finder, path argument, starter folder, then welcome screen. If the starter is missing, explain why on the welcome screen and retain the choice. |
+| Opening media | Viewer accepts a folder, image or video from Finder, a drop on the window or a path argument. Opening a file clears the media filter. ⌘O opens the folder picker. |
+| Go to Folder (⇧⌘G) | Paths can be absolute, `file://` URLs, home-relative with `~`, or relative to the current folder (home on the welcome screen). Suggestions match a prefix regardless of case. An exact match takes priority over the first result in natural order. ↑/↓ change the selection, Tab completes a component and Return opens the selection. A trailing slash with no selection opens the typed folder. |
+| Sidebar (⌘S) | Places include Home, Desktop, Downloads, Pictures, Movies, Dropbox when available and Volumes. Subfolders lists `..` when there’s a parent, then immediate children. A single click selects a row. A double-click opens it. |
+| Folder history | Toolbar buttons, `⌘[` and `⌘]`, and mouse buttons 4 and 5 navigate back and forward. The up button and ⌘↑ open the parent. The folder name opens an ancestor menu. A failed open leaves the grid and history intact and explains the problem. |
 
-Keep the bundle ID `local.alex.Viewer` and the AppKit frame name `Viewer`.
-Store the optional `starterFolder` path and `showPhotoInfo` toggle in
-standard user defaults so preferences survive a rebuild. Browsing never
-updates the starter folder. Keep history, selection, grid options,
-thumbnails, playback positions and undo in memory only. Disable session
-restoration. Keep no recent-items list or analytics.
+### What survives a relaunch
 
-## Grid and detail
+The sidebar’s **Set Starter Folder** link lets the user set, revisit,
+replace or remove a default folder. A Finder request takes precedence
+over a path argument, which takes precedence over the starter folder.
+An unavailable starter leaves the welcome screen visible with an explanation.
+The choice survives a disconnected drive.
 
-**Scope and order.** Start with all media in the current folder only.
-The stack button or ⇧⌘S combines the entire tree into one grid until
-toggled off, including across folder changes. The sidebar stays shallow.
-Skip hidden entries, packages such as Photos libraries, and unreadable
-subtrees. Never follow directory links during recursion. Show relative
-paths in detail. A nested tile’s **Go to Folder** opens its containing
-folder with that file selected. Back returns to the combined view.
+The starter folder is the only location Viewer saves. Browsing elsewhere
+never changes it. A custom folder picker avoids the system open panel’s
+last-directory bookmark. History, selection, grid options, thumbnails,
+playback positions and undo live only in memory. Viewer has no session
+restoration, recent-items list or analytics.
 
-Show the item count, a tile-size slider and filter and sort menus. Offer
-All Media, Images and Videos. Default to natural name order. Name and file
-extension start ascending. Creation date, modification date and size start
-descending. Allow either direction. Break ties by natural name then full
-path so repeated names have a stable order. Distinguish an empty folder
-from a filter hiding everything.
+Existing installations use bundle ID `local.alex.Viewer`, AppKit frame
+name `Viewer` and two standard user defaults, `starterFolder` for the
+optional path and `showPhotoInfo` for the photo overlay.
 
-**Inspect.** Use closely spaced square crops with rounded corners, an
-accent outline on selection, compact decimal file sizes and video duration
-badges. Keep the first visible tile in view while resizing. After two
-seconds of hover, show the full filename, format, size, dates, relative
-folder and available duration, even if the thumbnail failed.
+## The grid
 
-Only the hovered video loops silently. Stop on exit, scroll or opening
-detail. In the bottom fifth of the tile, reveal a timeline. Click to seek
-or drag to scrub, resuming on release. Drag above it to move the file.
+The grid initially shows all media directly inside the current folder.
+Opening a drive therefore costs one directory listing. **Include Subfolders**
+(⇧⌘S or the stack button) combines the tree into one grid while the sidebar
+still lists immediate children. This choice follows the user between
+folders and resets at launch. Scans skip hidden entries, packages such
+as Photos libraries and unreadable subtrees. Recursion ignores directory
+links.
 
-**Open.** Double-click a tile or press Return or Space on a selection.
-Detail fills the window with the filename, position and navigation controls.
-←/→ follow the filtered grid order without wrapping. Fit photos initially.
-Pinch to zoom. Z or double-click toggles fit and actual size (2× if the
-photo already fits at full resolution).
+The toolbar shows an item count, a thumbnail size slider, filters for all
+media, images or videos, and a sort menu. Natural name order is the default.
+Name and extension start ascending. Creation date, modification date and
+size start descending. All five orders are reversible. Ties fall back to
+natural name and then full path. An empty folder and an empty filter result
+have different explanations.
 
-**Photo info.** Press I or click ⓘ to toggle a small, click-through overlay
-in the upper left of the single-photo view. Start with it off. Remember
-the choice across photos and launches. Keep it fixed while zooming and
-hide it in the grid and during video playback.
+Tiles are closely spaced square crops with rounded corners, an accent
+outline for selection, compact decimal file sizes and video duration badges.
+Resizing keeps the first visible tile in view. A two-second hover reveals
+the filename, format, size, dates, relative folder and available duration
+even if the preview failed.
 
-Read embedded metadata locally, off the main thread, only when enabled.
-Clear stale values when stepping or reloading. Lead with focal length,
-aperture, shutter speed and ISO. Include available camera, lens, exposure,
-place names, GPS, dimensions, format, size, color, artist and software
-details. Preserve the camera's capture time. If missing, label the file
-creation date **Created**. Leave the filename in the header.
+Relative paths distinguish shots like `Italy/IMG_0001.jpg` and
+`Spain/IMG_0001.jpg` in detail. A nested tile’s **Go to Folder** action
+opens its containing folder with that shot selected. Back returns to the
+combined view.
 
-Animate GIFs. Loop videos with sound and use Space to pause or resume.
-Esc or Return stops playback and reveals the current item selected in the
-grid, even if the user left detail before the initial scan finished.
+## Photos and video
 
-## Moving and recovering files
+A double-click, Return or Space opens an item in a detail view that fills
+the window. The header shows its name and position. ← and → follow the
+filtered grid order without wrapping. Esc or Return stops playback and
+reveals the current item in the grid.
 
-- ⌘-click toggles items, ⌘A selects all and ⇧-click selects an inclusive
-  range across rows in either direction. Repeated ⇧-clicks keep the anchor.
-  Right-click inside a group to act on it or outside to target just that tile.
-- Drag one or more original file URLs to Finder. Offer only a move even
-  with modifiers held. Finder performs it and Viewer observes the change.
-  Dropping the selection back on Viewer does nothing.
-- **Move to Trash** or ⌘Delete targets the grid selection or just the open
-  item in detail. Ignore key repeats. Sidebar focus must never trash a stale
-  grid selection. When opening a file from Finder, wait for its position
-  in the folder before enabling changes. Only move regular files to the
-  system Trash.
-- After a single removal, stay in the same view and advance to the next
-  item, falling back to the previous one or the empty grid. For a batch,
-  report failures and leave failed items selected. Record each successful
-  move’s original path and actual destination because macOS may rename it.
-- Show a brief **Undo** notice. ⌘Z restores one batch at a time, newest
-  first, across folder changes until quit. Never overwrite a new occupant
-  of an original path. Restore what can be restored, explain the conflict
-  and keep the remaining items together for another ⌘Z.
+**Photos** initially fit the window. Pinch zoom is continuous. Z or a
+double-click toggles between fit and actual size, with a 2× enlargement
+for photos that already fit at full resolution. Animated GIFs play in
+detail.
 
-## How it stays responsive
+**Photo info** (I or ⓘ) is a click-through overlay fixed at the upper
+left while the photo zooms underneath. It starts off. Its visibility
+preference persists across photos and launches, but the overlay is absent
+from the grid and videos. Focal length, aperture, shutter speed and ISO
+lead, followed by available camera, lens, exposure, location, GPS, pixel
+dimensions, format, size, color, artist and software details. Capture time
+reflects the camera’s clock. A fallback file creation date is labeled
+**Created**. Viewer clears old values when the photo changes and reads
+metadata locally in the background only while enabled. Coordinates stay
+on the Mac.
 
-Use Swift and AppKit on macOS 14 or newer. Rely on ImageIO for stills
-including JPEG, HEIC, PNG, TIFF, WebP, AVIF and camera RAW, and on
-AVFoundation and AVKit for video including MOV and MP4. Recognize files
-by extension without decoding every item. Native codec support varies.
-Keep a recognized but damaged file in the grid with a warning and show a
-clear error if it cannot open.
+**Videos** loop silently on hover, one tile at a time. The bottom fifth
+of the tile reveals a timeline. A click seeks, a drag scrubs and playback
+resumes on release. Moving off the tile, scrolling or opening detail stops
+the preview. In detail, a video loops with sound and Space pauses or resumes
+playback.
 
-**The browser owns the session.** A background scan supplies a snapshot
-of directories and file metadata. Filter and sort off the main thread.
-Only the latest request may update the window. On a Finder open, start
-detail from the file alone. Attach its position and enable stepping when
-the sorted snapshot arrives. Never wait for grid thumbnails.
+## Selection, moves and recovery
 
-**Live updates.** Start monitoring before scanning. Watch directory entries
-in shallow mode and the tree with FSEvents in recursive mode.
-Combine bursts into bounded rescans so a large copy leaves the app usable.
-⌘R reloads manually. Match by path across live updates, preserving selection,
-scroll offset and ongoing playback when other files change. Check size and
-modification time to invalidate stale pixels. Keep the old photo visible
-until its replacement decodes or fails. If the path disappears, return to
-the grid.
+⌘-click toggles individual tiles and ⌘A selects all. ⇧-click extends an
+inclusive range across rows in either direction, keeping the same anchor
+on repeated clicks. A context click inside a selection acts on the group.
+A context click outside it targets just that tile.
 
-**Separate grid and detail work.** Calculate visible rows directly in an
-`NSCollectionView`. Limit concurrent decodes, cancel offscreen requests
-and never paint a recycled tile with an old result. Fill empty tiles with
-usable embedded previews before sharpening them. Keep cached pixels while
-resizing. Target 192 MiB for thumbnails.
+Dragging a selection to Finder offers only a move, regardless of modifiers.
+For video, the drag starts above the timeline. Finder moves the original
+files and the folder watcher updates the grid. Dropping back onto Viewer
+has no effect.
 
-Prepare display-ready photo pixels in the background, preserving orientation
-and color. Use a cached thumbnail while waiting. Decode large JPEGs for the
-window first, then load more detail on enlargement or zoom. Once the photo
-is visible, prepare one neighbor in the direction of travel. A change of
-direction must not wait behind unrelated preloading. Target 1/32 of physical
-memory for decoded photos, capped at 768 MiB. Allow a single larger image
-to open. Release this cache on return to the grid.
+**Move to Trash** (⌘Delete) acts on the grid selection or just the open
+file in detail. Only regular files qualify. Sidebar focus protects an old
+grid selection, and holding the key never deletes a succession of shots.
+A single removal advances in the same view, falling back to the previous
+item at the end or the empty grid after the last removal. Failed items
+in a batch remain selected with an explanation.
 
-## Open choices
+Each batch records the original paths and actual Trash destinations
+because macOS can rename files in Trash. The Undo notice is brief, but
+⌘Z restores one batch at a time across folder changes until quit. If a new
+file occupies an original path, Viewer restores the rest, explains the
+conflict and retains the unresolved entries for the next ⌘Z. The newer
+file stays untouched.
 
-Choose the internal types, concurrency primitives, cache eviction policy,
-layout measurements and exact artwork. For example, the grid and detail
-can share a scheduler if thumbnail work never blocks the open photo.
+## How browsing stays responsive
 
-## Show the browsing experience
+Viewer uses Swift and AppKit on macOS 14 or newer. It recognizes media by
+extension so a scan doesn’t decode every file. ImageIO handles JPEG, HEIC,
+PNG, TIFF, WebP, AVIF and camera RAW. AVFoundation and AVKit handle video,
+including MOV and MP4. Support depends on native codecs. Recognized files
+that fail to decode still have a tile, a warning and a clear error in detail.
 
-Lead the README with the problems Viewer solves and a grid screenshot.
-Show a full-size photo with the **I** overlay displaying the shot’s
-published camera settings. Include a looping demo of the pointer scrubbing
-both ways across a video's timeline with neighboring thumbnails visible.
-Explain how to hover, drag and release without opening the clip.
+### File identity across live updates
 
-Use `./scripts/screenshots.sh` to capture the real views offscreen with
-credited demo media. Keep source downloads out of Git and include the
-generated images and animation in the repository. See the
-[capture instructions](docs/guide.md#recreate-the-screenshots).
+The browser owns the current folder and the sorted, filtered view of its
+contents. Scanning and sorting happen off the main thread. Only the latest
+request can replace the view. Monitoring starts before the scan so changes
+during a long listing are captured. A directory watcher covers one level.
+FSEvents covers a whole tree. Bursts of changes share a rescan, and ⌘R
+provides a manual refresh on volumes with unreliable notifications.
 
-## Measure browsing performance
+A path identifies a file across snapshots. For example, when Photo 1
+arrives ahead of selected photos 2 and 3, a drag still moves 2 and 3.
+Unrelated changes preserve scroll position and playback. Size and
+modification time distinguish an edit at the same path. The old photo
+stays visible while its replacement decodes. A missing path returns the
+user to the grid.
 
-Run `./scripts/benchmark.py` separately from the functional checks on an
-idle Mac. Compare the working release build with a pinned revision using
-one shared temporary album of 2,000 reproducibly generated JPEG, HEIC
-and PNG files. Warm up both builds, then alternate their order across
-six measured pairs in fresh processes.
+### Two different kinds of image work
 
-Measure the first 15 thumbnails, a jump to unseen rows, scrolling stalls
-and missing thumbnails, direct and grid photo opens, full-resolution zoom,
-stepping through a burst in both directions and peak memory. Wait for
-decoded photos beyond the thumbnail placeholder. Keep video scrubbing
-in the feature demo and out of the timing suite.
+The grid favors filling every visible tile quickly. Its `NSCollectionView`
+layout calculates visible rows directly. Bounded workers fill empty tiles
+with usable embedded previews before sharpening them. Offscreen requests
+are cancelled and late results cannot paint a recycled cell. The thumbnail
+cache targets 192 MiB and supplies temporary pixels during resizing.
 
-Save raw passes and averages to `build/benchmarks.json`. Apply the
-[regression rules](docs/benchmarks.md#how-a-regression-is-decided) to
-medians and paired results. On success, write reusable Markdown to
-`build/benchmarks.md`. Only `--update-readme` refreshes the marked README
-section. Publish arithmetic means for the working build, counting each
-arrow press, plus scrolling totals, hardware, macOS and run count.
-Explain that timings use a warm file cache and stop at layer updates
-before display refresh.
+Detail favors the current photo. A cached thumbnail can appear immediately.
+Large JPEGs decode at window resolution first and gain detail on zoom or
+enlargement. Background preparation accounts for orientation and color.
+Even a decoded photo can stall the window if Core Animation has to copy
+its pixels on the main thread. Viewer prepares large images in IOSurface
+memory that the GPU can already access.
 
-## Delivery and acceptance
+Once the current photo is visible, Viewer prepares one neighbor in the
+direction of travel. A reversal never waits behind an unrelated preload.
+The decoded photo cache targets 1/32 of physical memory up to 768 MiB.
+A single larger photo can still open. Returning to the grid releases
+the cache.
 
-Provide a Swift package buildable with Xcode. Support `swift run Viewer /path/to/folder`
-and a double-clickable `Start Viewer.command` that builds when needed and
-opens the app. Have `./scripts/build.sh` install an ad hoc signed release at
-`Viewer.app` in the root, keep `build/Viewer.app` pointing to it and verify
-the signature and release binary UUID. Register as an alternate Finder
-viewer for folders, images and movies. If rebuilt while running, switch to
-the new build on deliberate reopen, leaving the current session alone until then.
+## Distribution and performance evidence
 
-Have `./scripts/check.sh` run windowless end-to-end checks before building.
-Exercise the real browser using temporary folders, generated images and a
-short local movie, with isolated preferences. No personal library is needed.
+The Swift package builds with Xcode. `Start Viewer.command` builds when
+needed and opens the app. `swift run Viewer /path/to/folder` accepts a
+starting directory. The release is an ad hoc signed `Viewer.app` at the
+repository root, also reachable via `build/Viewer.app`. Finder recognizes
+it as an alternate viewer for folders, images and movies. A deliberate
+reopen after a rebuild switches versions without interrupting an active
+session during installation.
 
-1. **Open without waiting.** Open Photo 2 directly in a folder with
-   Photo 2 and Photo 10. Detail appears before the grid fills. Once it
-   reads `1 / 2`, press → then Esc. Photo 10 is selected.
-2. **Keep identity across updates.** Scroll to the last row of photos
-   2 through 100. Select 99 and 100. Add photo 1 externally. The count
-   reaches 100 without a manual refresh. Drag the selection to a sibling
-   folder. Only 99 and 100 move, even though both changed position.
-3. **Follow the tree.** Start with one top-level photo and one each in
-   Italy and Spain. Toggle recursion on and add a photo under Italy.
-   Expect four tiles. Go to Folder on the new tile, verify its selection,
-   go Back and toggle recursion off. Only the top-level photo remains.
-4. **Preview and play.** Hover a movie, scrub and release. It continues
-   silently. Open it, pause with Space and return to the grid.
-5. **Undo groups.** In an eight-photo grid, click tile seven, then
-   ⇧-click tile two across rows. Trash the six via their context menu,
-   then ⌘A and ⌘Delete. Two successive undos restore two, then all eight.
-6. **Remember only the chosen folder.** Set A as starter, browse B and
-   quit. An ordinary launch opens A. Launching with B opens B. Remove the
-   starter setting and relaunch normally to see the welcome screen.
-7. **Compare photo details.** Open a photo, press I and step to a photo
-   with different dimensions. The overlay updates. Esc hides it in the
-   grid. Relaunch and open a photo to see it again. Press I to hide it.
+The release check exercises the real browser in hidden windows with
+temporary media and isolated preferences, then verifies the signature and
+release binary UUID. The README illustrates the grid, photo info and
+bidirectional video scrubbing with offscreen captures of credited media.
+
+A separate benchmark compares the working release with a pinned revision
+on the same reproducible album of 2,000 JPEG, HEIC and PNG files. Six
+pairs of fresh processes alternate which build goes first after warm-up.
+The suite covers the first 15 tiles, unseen rows, scroll stalls and gaps,
+direct and grid opens, full-resolution zoom, stepping both ways through
+a burst and peak memory.
+
+A thumbnail counts as a populated grid tile. A photo open counts only
+when decoded photo pixels reach the display layer. Timings reflect warm
+file caches and exclude screen refresh. The README reports arithmetic
+means, including each arrow press. A regression requires an increase above both 30%
+and a minimum absolute threshold specific to the metric. Both thresholds
+apply to the median and to at least two thirds of the measured pairs.
+This filters out isolated spikes and tiny changes to fast operations.
