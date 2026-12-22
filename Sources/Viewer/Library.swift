@@ -100,6 +100,7 @@ struct DisplayOptions {
 
 struct Folder {
     let url: URL
+    var parent: URL? { url.path == "/" ? nil : url.deletingLastPathComponent() }
     /// Whether `files` also holds everything in the folders below. `directories` never does.
     var recursive = false
     var directories = [URL]()

@@ -39,8 +39,8 @@ Moving a file to Trash in Viewer advances to the next item, or the previous one 
 | --- | --- |
 | Open a folder | ⌘O or drag a folder onto the window |
 | Go to Folder | ⇧⌘G, then type or paste a path and press Return |
-| Back or forward | ⌘[ or ⌘] |
-| Parent folder | ⌘↑ or click the folder name to jump to any ancestor |
+| Back or forward through folder history | Mouse buttons 4 and 5, or ⌘[ and ⌘] |
+| Parent folder | Double-click `..` at the top of Subfolders or press ⌘↑. Click the folder name to jump to any ancestor. |
 | Toggle sidebar | ⌘S |
 | Refresh folder | ⌘R |
 | Resize thumbnails | Toolbar slider |

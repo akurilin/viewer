@@ -36,9 +36,9 @@ final class App: NSObject, NSApplicationDelegate {
         window.center()
         window.setFrameAutosaveName(Self.windowFrameName)
         installMenu()
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .otherMouseDown]) { [weak self] event in
             guard let self, event.window === self.window, self.window.attachedSheet == nil else { return event }
-            return self.browser.handleKey(event) ? nil : event
+            return self.browser.handleInput(event) ? nil : event
         }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

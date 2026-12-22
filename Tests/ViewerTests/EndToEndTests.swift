@@ -43,6 +43,44 @@ final class EndToEndTests: XCTestCase {
         try await waitFor("new file") { self.count == 101 }
     }
 
+    func testBrowseParentAndFolderHistory() async throws {
+        let child = root.appendingPathComponent("Trip", isDirectory: true)
+        try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+        try writePhoto("Home.png")
+        try writePhoto("Trip/Beach.png")
+        browser.openURL(child)
+        try await waitFor("child folder") { self.tile(0)?.file?.name == "Beach.png" }
+
+        // Double-click the first entry under Subfolders in the hidden window.
+        let sidebar = try XCTUnwrap(browser.view.subviews.compactMap { $0 as? Sidebar }.first)
+        let table = try XCTUnwrap(sidebar.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSTableView }.first)
+        let titles = (0..<table.numberOfRows).map { row in
+            table.view(atColumn: 0, row: row, makeIfNecessary: true)?.subviews.compactMap { ($0 as? NSTextField)?.stringValue }.first
+        }
+        let row = try XCTUnwrap(titles.firstIndex(of: "Subfolders")) + 1
+        XCTAssertEqual(titles[row], "..")
+        let rect = table.rect(ofRow: row)
+        let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        func click(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 0))
+        }
+        NSApp.postEvent(try click(.leftMouseUp), atStart: true)
+        table.mouseDown(with: try click(.leftMouseDown))
+        try await waitFor("parent folder") { self.tile(0)?.file?.name == "Home.png" }
+
+        func pressMouseButton(_ number: UInt32) throws {
+            let button = try XCTUnwrap(CGMouseButton(rawValue: number - 1))
+            let event = try XCTUnwrap(CGEvent(mouseEventSource: nil, mouseType: .otherMouseDown,
+                                              mouseCursorPosition: .zero, mouseButton: button))
+            XCTAssertTrue(browser.handleInput(try XCTUnwrap(NSEvent(cgEvent: event))))
+        }
+        try pressMouseButton(4)
+        try await waitFor("back to child") { self.tile(0)?.file?.name == "Beach.png" }
+        try pressMouseButton(5)
+        try await waitFor("forward to parent") { self.tile(0)?.file?.name == "Home.png" }
+    }
+
     func testGoToFolderWithSuggestions() async throws {
         for name in ["Paris", "Park/Walks", "Rome"] {
             try FileManager.default.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
@@ -210,7 +248,7 @@ final class EndToEndTests: XCTestCase {
         let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key,
             isARepeat: false, keyCode: 0))
-        XCTAssertTrue(browser.handleKey(event))
+        XCTAssertTrue(browser.handleInput(event))
     }
 
     private func waitFor(_ description: String, _ condition: () -> Bool) async throws {

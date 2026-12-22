@@ -275,6 +275,9 @@ final class Sidebar: WindowSurface, NSTableViewDataSource, NSTableViewDelegate {
         rows = [Row(title: "Places")]
         rows += Place.all.map { Row(title: $0.title, icon: $0.icon, url: $0.url) }
         rows.append(Row(title: "Subfolders"))
+        if let parent = folder.parent {
+            rows.append(Row(title: "..", icon: "arrow.up", url: parent))
+        }
         if folder.directories.isEmpty { rows.append(Row(title: "No subfolders", icon: "minus")) }
         rows += folder.directories.map { Row(title: $0.lastPathComponent, icon: "folder", url: $0) }
         table.reloadData()

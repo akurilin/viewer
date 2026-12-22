@@ -16,8 +16,10 @@ without importing anything or leaving a browsing history in Viewer.
 - **Browse** in one dark window. Center it on first launch and restore
   its last size and position on later launches. Put common places, a link
   to Volumes and immediate subfolders in a collapsible sidebar. Select a
-  sidebar folder with one click and open it with a double-click. Provide
-  back, forward and parent buttons and a menu of ancestors on the folder name.
+  sidebar folder with one click and open it with a double-click. Show
+  `..` first under Subfolders when there is a parent. Provide back,
+  forward and parent buttons and a menu of ancestors on the folder name.
+  Mouse buttons 4 and 5 go back and forward through folder history.
 - **Grid** shows square thumbnails with file sizes and video durations.
   Resize tiles with a slider. Default to natural name order so Photo 2
   precedes Photo 10. Offer sorting by name, modification date, creation

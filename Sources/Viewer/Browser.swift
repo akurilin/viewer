@@ -245,7 +245,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
                 open.isHidden = false
                 back.isEnabled = !navigation.back.isEmpty
                 forward.isEnabled = !navigation.forward.isEmpty
-                up.isEnabled = folder.url.path != "/"
+                up.isEnabled = folder.parent != nil
                 folderButton.title = folder.url.lastPathComponent + " "
                 folderButton.toolTip = folder.url.path
                 refresh()
@@ -350,7 +350,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     }
 
     @objc func parentFolder() {
-        if let url = folder?.url, url.path != "/" { browse(url.deletingLastPathComponent()) }
+        if let parent = folder?.parent { browse(parent) }
     }
 
     @objc func reload() {
@@ -485,7 +485,16 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         }
     }
 
-    func handleKey(_ event: NSEvent) -> Bool {
+    // AppKit numbers mouse buttons from zero, so physical buttons 4 and 5 are 3 and 4.
+    private enum HistoryButton: Int { case back = 3, forward = 4 }
+
+    func handleInput(_ event: NSEvent) -> Bool {
+        if event.type == .otherMouseDown {
+            guard let button = HistoryButton(rawValue: event.buttonNumber) else { return false }
+            navigate(button == .back ? .back : .forward)
+            return true
+        }
+
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if modifiers == .command, event.specialKey == .delete || event.specialKey == .backspace {
             // Holding Delete must never trash a sequence of neighboring photos.
