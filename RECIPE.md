@@ -71,11 +71,17 @@ Detail fills the window with the filename, position and navigation controls.
 Pinch to zoom. Z or double-click toggles fit and actual size (2× if the
 photo already fits at full resolution).
 
-**I** or the info button toggles a small, click-through overlay in the
-upper left of single photos only. Remember the choice across launches.
-Read metadata off the main thread only when enabled. Show available
-capture, camera, lens, exposure, location and file details. Distinguish
-file creation from capture time and leave the filename in the header.
+**Photo info.** Press I or click ⓘ to toggle a small, click-through overlay
+in the upper left of the single-photo view. Start with it off. Remember
+the choice across photos and launches. Keep it fixed while zooming and
+hide it in the grid and during video playback.
+
+Read embedded metadata locally, off the main thread, only when enabled.
+Clear stale values when stepping or reloading. Lead with focal length,
+aperture, shutter speed and ISO. Include available camera, lens, exposure,
+place names, GPS, dimensions, format, size, color, artist and software
+details. Preserve the camera's capture time. If missing, label the file
+creation date **Created**. Leave the filename in the header.
 
 Animate GIFs. Loop videos with sound and use Space to pause or resume.
 Esc or Return stops playback and reveals the current item selected in the
@@ -147,6 +153,41 @@ Choose the internal types, concurrency primitives, cache eviction policy,
 layout measurements and exact artwork. For example, the grid and detail
 can share a scheduler if thumbnail work never blocks the open photo.
 
+## Show the browsing experience
+
+Lead the README with the problems Viewer solves and a grid screenshot.
+Show a full-size photo and a looping demo of the pointer scrubbing both
+ways across a video's timeline while neighboring thumbnails stay visible.
+Explain how to hover, drag and release without opening the clip.
+
+Use `./scripts/screenshots.sh` to capture the real views offscreen with
+credited demo media. Keep source downloads out of Git and include the
+generated images and animation in the repository. See the
+[capture instructions](docs/guide.md#recreate-the-screenshots).
+
+## Measure browsing performance
+
+Run `./scripts/benchmark.py` separately from the functional checks on an
+idle Mac. Compare the working release build with a pinned revision using
+one shared temporary album of 2,000 reproducibly generated JPEG, HEIC
+and PNG files. Warm up both builds, then alternate their order across
+six measured pairs in fresh processes.
+
+Measure the first 15 thumbnails, a jump to unseen rows, scrolling stalls
+and missing thumbnails, direct and grid photo opens, full-resolution zoom,
+stepping through a burst in both directions and peak memory. Wait for
+decoded photos beyond the thumbnail placeholder. Keep video scrubbing
+in the feature demo and out of the timing suite.
+
+Save raw passes and averages to `build/benchmarks.json`. Apply the
+[regression rules](docs/benchmarks.md#how-a-regression-is-decided) to
+medians and paired results. On success, write reusable Markdown to
+`build/benchmarks.md`. Only `--update-readme` refreshes the marked README
+section. Publish arithmetic means for the working build, counting each
+arrow press, plus scrolling totals, hardware, macOS and run count.
+Explain that timings use a warm file cache and stop at layer updates
+before display refresh.
+
 ## Delivery and acceptance
 
 Provide a Swift package buildable with Xcode. Support `swift run Viewer /path/to/folder`
@@ -180,3 +221,6 @@ short local movie, with isolated preferences. No personal library is needed.
 6. **Remember only the chosen folder.** Set A as starter, browse B and
    quit. An ordinary launch opens A. Launching with B opens B. Remove the
    starter setting and relaunch normally to see the welcome screen.
+7. **Compare photo details.** Open a photo, press I and step to a photo
+   with different dimensions. The overlay updates. Esc hides it in the
+   grid. Relaunch and open a photo to see it again. Press I to hide it.
