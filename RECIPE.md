@@ -31,12 +31,12 @@ When browsing, frame the grid with a lighter left sidebar and top toolbar.
 | Navigate | Back and Forward use toolbar buttons, `⌘[` and `⌘]`, or mouse buttons 4 and 5. Go up with the parent button or ⌘↑. Click the folder name for ancestors. Explain a failed open and preserve the previous grid and history. |
 | Set Starter Folder | Use the bottom-left link to set, revisit, replace or remove a default folder. Launch priority is Finder, path argument, starter folder, then welcome screen. If the starter is missing, explain why on the welcome screen and retain the choice. |
 
-Keep the bundle ID `local.alex.Viewer`, the AppKit frame name `Viewer` and
-the optional `starterFolder` path in standard user defaults so existing
-preferences survive a rebuild. Browsing never updates that path. Keep
-history, selection, display options, thumbnails, playback positions and
-undo in memory only. Disable session restoration. Keep no recent-items
-list or analytics.
+Keep the bundle ID `local.alex.Viewer` and the AppKit frame name `Viewer`.
+Store the optional `starterFolder` path and `showPhotoInfo` toggle in
+standard user defaults so preferences survive a rebuild. Browsing never
+updates the starter folder. Keep history, selection, grid options,
+thumbnails, playback positions and undo in memory only. Disable session
+restoration. Keep no recent-items list or analytics.
 
 ## Grid and detail
 
@@ -70,6 +70,13 @@ Detail fills the window with the filename, position and navigation controls.
 ←/→ follow the filtered grid order without wrapping. Fit photos initially.
 Pinch to zoom. Z or double-click toggles fit and actual size (2× if the
 photo already fits at full resolution).
+
+**I** or the info button toggles a small, click-through overlay in the
+upper left of single photos only. Remember the choice across launches.
+Read metadata off the main thread only when enabled. Show available
+capture, camera, lens, exposure, location and file details. Distinguish
+file creation from capture time and leave the filename in the header.
+
 Animate GIFs. Loop videos with sound and use Space to pause or resume.
 Esc or Return stops playback and reveals the current item selected in the
 grid, even if the user left detail before the initial scan finished.

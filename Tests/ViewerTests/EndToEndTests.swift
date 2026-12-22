@@ -114,11 +114,27 @@ final class EndToEndTests: XCTestCase {
         let photo = try XCTUnwrap(detail.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? ZoomPhoto }.first)
         try await waitFor("photo and its folder") { photo.imageSize?.width == 100 && self.count == 3 }
 
+        // Review dimensions as we step, then open the same shot in a fresh browser.
+        let info = try XCTUnwrap(detail.subviews.compactMap { $0 as? PhotoInfo }.first)
+        try press("i")
+        try await waitFor("photo info") { !info.isHidden }
         try press("\u{F703}") // Right arrow
-        try await waitFor("next photo") { photo.imageSize?.width == 200 }
+        try await waitFor("next photo and its dimensions") {
+            photo.imageSize?.width == 200 && info.subviews.contains {
+                ($0 as? NSTextField)?.stringValue.contains("200 × 48") == true
+            }
+        }
         try press("\u{1B}") // Escape
         XCTAssertTrue(detail.isHidden)
         XCTAssertEqual(grid.selectionIndexPaths.first?.item, 1)
+        XCTAssertTrue(info.isHidden)
+
+        launch()
+        browser.openURL(root.appendingPathComponent("Photo 2.png"))
+        let restored = try XCTUnwrap(detail.subviews.compactMap { $0 as? PhotoInfo }.first)
+        try await waitFor("remembered photo info") { !restored.isHidden }
+        try press("i")
+        XCTAssertTrue(restored.isHidden)
     }
 
     func testPlayAVideoFullSizeAndOnHover() async throws {

@@ -8,6 +8,10 @@ Press **⇧⌘G** to go directly to a folder. Type part of a path like `~/Pic` t
 
 Hover over a grid item for two seconds to see its full filename, format, size, creation and modification dates, and video duration when available. The card also shows the relative folder when browsing subfolders. File details work even when Viewer can't load a preview.
 
+With a single photo open, press **I** or click **ⓘ** to show its information in the upper left. Press **I** again to hide it. Viewer remembers your choice between photos and launches. The overlay stays in place while zooming and disappears in the grid or during video playback.
+
+When available, it shows capture time as recorded by the camera, camera and lens, focal length, aperture, shutter speed, ISO, exposure compensation, flash, location, GPS coordinates and altitude. File details include pixel dimensions, format, size, color profile, bit depth, artist and software. **Created** refers to the file creation date when the original capture time is missing.
+
 Videos loop automatically in the full-size viewer and in silent hover previews. Move the pointer off a thumbnail to stop its preview.
 
 To see everything below a folder in one grid, click the stack button in the toolbar or press **⇧⌘S**. Do it again to go back to just that folder. The setting stays on as you move between folders and is off at each launch. Hidden folders and packages, such as a Photos library, are skipped. Right-click a nested file and choose **Go to Folder** to open its containing folder in Viewer with that file selected. Use Back to return.
@@ -37,6 +41,7 @@ Right-click any selected thumbnail to move the whole selection to Trash. Right-c
 | Move the selection or open item to Trash | ⌘Delete (Backspace), or right-click a selected thumbnail and choose Move to Trash |
 | Undo Move to Trash | ⌘Z or click Undo in the popup |
 | Previous or next item | ← or → |
+| Toggle photo information | I or the ⓘ button |
 | Zoom a photo | Pinch, double-click or Z |
 | Play or pause | Space |
 | Return to the grid | Esc or Return |
@@ -50,7 +55,7 @@ Video thumbnails, hover previews and playback use the codecs available in macOS.
 
 ## Privacy
 
-Viewer keeps navigation and thumbnails in memory. The only location it saves is a starter folder, and only if you set one. It has no catalog, recent-items list, analytics or saved playback positions. The folder picker avoids the last-directory bookmark written by the system open panel. Viewer does not control Finder, operating system logs, cloud file providers or other apps.
+Viewer keeps navigation and thumbnails in memory. It saves the photo info toggle and reads embedded metadata locally without sending coordinates to a map service. The only location it saves is a starter folder, and only if you set one. It has no catalog, recent-items list, analytics or saved playback positions. The folder picker avoids the last-directory bookmark written by the system open panel. Viewer does not control Finder, operating system logs, cloud file providers or other apps.
 
 ## Build and check Viewer
 

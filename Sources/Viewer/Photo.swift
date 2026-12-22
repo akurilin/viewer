@@ -106,11 +106,11 @@ struct Photo: @unchecked Sendable {
     }
 }
 
-private extension CGImagePropertyOrientation {
+extension CGImagePropertyOrientation {
     var swapsAxes: Bool { [.left, .leftMirrored, .right, .rightMirrored].contains(self) }
 
     /// Map stored pixels to an upright canvas of the given size, with the origin at the bottom left.
-    func upright(width w: CGFloat, height h: CGFloat) -> CGAffineTransform {
+    fileprivate func upright(width w: CGFloat, height h: CGFloat) -> CGAffineTransform {
         switch self {
         case .up: return .identity
         case .upMirrored: return CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: w, ty: 0)

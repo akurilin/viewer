@@ -18,7 +18,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     private let gridLayout = GridLayout()
     private let scroll = NSScrollView()
     private let empty = EmptyState()
-    private let detail = Detail()
+    private let detail: Detail
     private let notice = TrashNotice()
     private var trashHistory = [[TrashEntry]]()
     private var changingFiles = false {
@@ -45,6 +45,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
 
     init(starter: StarterFolder = StarterFolder()) {
         self.starter = starter
+        detail = Detail(defaults: starter.defaults)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -505,6 +506,9 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
             case "\u{F702}": step(-1)
             case "\u{F703}": step(1)
             case "z": detail.toggleZoom()
+            case "i", "I":
+                guard detail.file?.kind == .image else { return false }
+                if !event.isARepeat { detail.toggleInfo() }
             case " ": detail.togglePlayback()
             default: return false
             }

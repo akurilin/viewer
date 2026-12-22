@@ -74,6 +74,10 @@ final class Detail: WindowSurface {
     let close = Button("square.grid.2x2", "Return to grid (Esc)") {}
     let previous = Button("chevron.left", "Previous (←)") {}
     let next = Button("chevron.right", "Next (→)") {}
+    private static let infoKey = "showPhotoInfo"
+    private let defaults: UserDefaults
+    private let info = Button("info.circle", "Show or hide photo info (I)") {}
+    private let overlay = PhotoInfo()
     private let zoom = Button("plus.magnifyingglass", "Actual size or fit (Z)") {}
     private let name = label("", weight: .medium)
     private let counter = label("", size: 12, color: .secondaryLabelColor)
@@ -95,10 +99,13 @@ final class Detail: WindowSurface {
     var upcoming: Media? { didSet { preloadWhenIdle() } }
     private let spinner = NSProgressIndicator()
 
-    init() {
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
+        info.active = defaults.bool(forKey: Self.infoKey)
+        info.handler = { [weak self] in self?.toggleInfo() }
         name.alignment = .center
         counter.alignment = .right
         message.alignment = .center
@@ -113,7 +120,7 @@ final class Detail: WindowSurface {
         playerView.showsFullScreenToggleButton = false
         spinner.style = .spinning
         spinner.isDisplayedWhenStopped = false
-        [close, previous, next, zoom, name, counter, scroll, playerView, poster, message, spinner].forEach(addSubview)
+        [close, previous, next, info, zoom, name, counter, scroll, playerView, poster, message, spinner, overlay].forEach(addSubview)
         isHidden = true
         // Zooming by pinch, double-tap or key all move the clip view.
         scroll.contentView.postsBoundsChangedNotifications = true
@@ -140,9 +147,10 @@ final class Detail: WindowSurface {
         close.frame = CGRect(x: 86, y: 12, width: 34, height: 32)
         previous.frame = CGRect(x: 126, y: 12, width: 30, height: 32)
         next.frame = CGRect(x: 157, y: 12, width: 30, height: 32)
+        info.frame = CGRect(x: w - 88, y: 12, width: 34, height: 32)
         zoom.frame = CGRect(x: w - 50, y: 12, width: 34, height: 32)
         name.frame = CGRect(x: 194, y: 19, width: w - 388, height: 20)
-        counter.frame = CGRect(x: w - 186, y: 20, width: 122, height: 20)
+        counter.frame = CGRect(x: w - 186, y: 20, width: 90, height: 20)
         if scroll.frame != area {
             scroll.magnification = 1
             scroll.frame = area
@@ -161,6 +169,13 @@ final class Detail: WindowSurface {
         sharpen()
     }
 
+    func toggleInfo() {
+        guard let file, file.kind == .image else { return }
+        info.active.toggle()
+        defaults.set(info.active, forKey: Self.infoKey)
+        overlay.show(info.active ? file : nil)
+    }
+
     func toggleZoom() {
         guard let size = photo.imageSize, let screen = window?.backingScaleFactor else { return }
         let pixels = max(size.width / scroll.bounds.width, size.height / scroll.bounds.height) / screen
@@ -170,6 +185,7 @@ final class Detail: WindowSurface {
     }
 
     func stop() {
+        overlay.show(nil)
         load?.cancel()
         load = nil
         loadingOriginal = false
@@ -210,6 +226,8 @@ final class Detail: WindowSurface {
         updatePosition(index: index, total: total)
         message.isHidden = true
         zoom.image = symbol("plus.magnifyingglass")
+        info.isHidden = file.kind == .video
+        if info.active && file.kind == .image { overlay.show(file) }
         zoom.isHidden = file.kind == .video
         scroll.isHidden = file.kind == .video
         playerView.isHidden = file.kind == .image
@@ -255,6 +273,7 @@ final class Detail: WindowSurface {
     func reload(_ file: Media) {
         guard self.file?.kind == .image, file.kind == .image else { return }
         self.file = file
+        if info.active { overlay.show(file) }
         shown = nil
         loadPhoto(file, covering: scroll.magnification > 1 ? nil : viewport, replacing: true)
     }
