@@ -38,7 +38,8 @@ for file in Sources/Viewer/*.swift; do
     [[ "$file" == Sources/Viewer/App.swift ]] || sources+=("$file")
 done
 xcrun swiftc -parse-as-library "${sources[@]}" scripts/Screenshots.swift -o "$demo/capture"
-"$demo/capture" "$album" docs/screenshots
+# Set the photo overlay for this process only, without changing the app's preferences.
+"$demo/capture" "$album" docs/screenshots -showPhotoInfo YES
 # Use a single palette so the still images beside the clip don't flicker.
 ffmpeg -loglevel error -y -framerate 12 -i "$demo/%03d.png" \
     -filter_complex 'scale=900:-2:flags=lanczos,format=rgb24,split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle' \

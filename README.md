@@ -14,9 +14,9 @@
 
 <sub><a href="https://commons.wikimedia.org/wiki/File:Atlantic_puffins_(Fratercula_arctica)_in_Iceland.webm">Atlantic puffins in Iceland</a> by buffy goodman, via The Nature Box (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>). Excerpt cropped and sampled for the demo.</sub>
 
-**Which frame is sharpest?** Use **←** and **→** to flip through a burst. Viewer gets the next shot ready while you look at this one. Press **Z** to check focus and **Esc** to land back on the same shot in the grid.
+**Which frame is sharpest?** Use **←** and **→** to flip through a burst. Viewer gets the next shot ready while you look at this one. Press **Z** to check focus and **I** to compare the camera settings behind each shot. **Esc** takes you back to the same shot in the grid.
 
-![Viewer displaying Luca Micheli’s photograph of Vestrahorn reflected in wet sand at dusk](docs/screenshots/photo.jpg)
+![Viewer showing Vestrahorn at dusk with the photo info overlay listing exposure, camera, lens and location](docs/screenshots/photo.jpg)
 
 ## Keep the good ones
 

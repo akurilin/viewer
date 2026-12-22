@@ -1,5 +1,7 @@
 import AppKit
 import AVFoundation
+import ImageIO
+import UniformTypeIdentifiers
 
 // Capture the production browser offscreen so the screenshots contain only the demo album.
 @main
@@ -32,9 +34,11 @@ struct Screenshots {
         let root = browser.view
         guard let grid = root.subviews.compactMap({ ($0 as? NSScrollView)?.documentView as? MediaGrid }).first,
               let detail = root.subviews.compactMap({ $0 as? Detail }).first,
+              let info = detail.subviews.compactMap({ $0 as? PhotoInfo }).first,
               let photo = detail.subviews.compactMap({ ($0 as? NSScrollView)?.documentView as? ZoomPhoto }).first
         else { throw CaptureError.missingViews }
 
+        try prepareLandscape(in: album)
         browser.openURL(album)
         try waitFor("thumbnails") {
             let visible = grid.visibleItems()
@@ -49,9 +53,39 @@ struct Screenshots {
         window.setContentSize(NSSize(width: size.width, height: size.width / aspect + Style.header))
         root.layoutSubtreeIfNeeded()
         grid.show?(grid.numberOfItems(inSection: 0) - 1)
-        try waitFor("full photo") { (photo.imageSize?.width ?? 0) >= size.width }
+        try waitFor("full photo and info overlay") {
+            (photo.imageSize?.width ?? 0) >= size.width && !info.isHidden
+        }
         try capture(window, to: output.appendingPathComponent("photo.jpg"))
         try scrub(in: window, directory: album.deletingLastPathComponent())
+    }
+
+    // The resized JPEG omits EXIF. Restore the published shooting details in the demo album.
+    // https://images.unsplash.com/photo-1511300636408-a63a89df3482?fm=json
+    // https://unsplash.com/photos/ruWkmt3nU58 supplies the place name.
+    static func prepareLandscape(in album: URL) throws {
+        let url = album.appendingPathComponent("15 Vestrahorn.jpg")
+        let data = NSMutableData()
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
+        else { throw CaptureError.render }
+        let exif: [CFString: Any] = [
+            kCGImagePropertyExifDateTimeOriginal: "2017:11:02 18:51:45",
+            kCGImagePropertyExifLensModel: "EF11-24mm f/4L USM",
+            kCGImagePropertyExifFocalLength: 12, kCGImagePropertyExifFNumber: 8,
+            kCGImagePropertyExifExposureTime: 1.0 / 25, kCGImagePropertyExifISOSpeedRatings: [100]
+        ]
+        let properties: [CFString: Any] = [
+            kCGImagePropertyExifDictionary: exif,
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Canon EOS 5D Mark IV"],
+            kCGImagePropertyIPTCDictionary: [kCGImagePropertyIPTCSubLocation: "Vestrahorn Mountain",
+                                            kCGImagePropertyIPTCCountryPrimaryLocationName: "Iceland"],
+            kCGImageDestinationLossyCompressionQuality: 0.98
+        ]
+        CGImageDestinationAddImageFromSource(destination, source, 0, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { throw CaptureError.render }
+        // Replace only the temporary hard link, leaving the cached download unchanged.
+        try (data as Data).write(to: url, options: .atomic)
     }
 
     // Capture a single row so the pointer and timestamp stay legible in the README.

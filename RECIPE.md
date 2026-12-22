@@ -156,8 +156,9 @@ can share a scheduler if thumbnail work never blocks the open photo.
 ## Show the browsing experience
 
 Lead the README with the problems Viewer solves and a grid screenshot.
-Show a full-size photo and a looping demo of the pointer scrubbing both
-ways across a video's timeline while neighboring thumbnails stay visible.
+Show a full-size photo with the **I** overlay displaying the shot’s
+published camera settings. Include a looping demo of the pointer scrubbing
+both ways across a video's timeline with neighboring thumbnails visible.
 Explain how to hover, drag and release without opening the clip.
 
 Use `./scripts/screenshots.sh` to capture the real views offscreen with
