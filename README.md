@@ -24,6 +24,26 @@ Shift-click a range or Command-click individual files. Drag your picks into a Fi
 
 Select the rejects and press **⌘Delete** to send them to the Mac’s Trash. **⌘Z** restores the whole group to its original folders. Undo is available until you quit Viewer.
 
+## How fast is it?
+
+<!-- benchmarks:start -->
+**2,000 photos** on an Apple M2 Max with 64 GB of memory, running macOS 27.3.1.
+
+| Action | Average time |
+| --- | ---: |
+| Open the folder and fill the first 15 thumbnails | 160.6 ms |
+| Jump halfway down and fill 15 new thumbnails | 91.3 ms |
+| Open a 12 MP photo directly while its folder loads | 28.6 ms |
+| Open a 12 MP photo from the grid | 20.2 ms |
+| Zoom to original resolution | 37.1 ms |
+| Advance one photo in a burst of 12 and 24 MP shots | 18.1 ms |
+| Return to the previous photo in the same burst | 0.7 ms |
+
+**0 of 720** scroll steps took longer than 50 ms. All 15 thumbnails were ready after **180 of 180** rows scrolled into view.
+
+These are averages across 6 runs with a warm file cache. Timing ends when Viewer updates the image layers, before the screen refreshes. [How we measure](https://github.com/akurilin/viewer/blob/main/docs/benchmarks.md)
+<!-- benchmarks:end -->
+
 ## Get started
 
 You’ll need **macOS 14 or later** and **Xcode**. [Download the source](https://github.com/akurilin/viewer/archive/refs/heads/main.zip), unzip it, and double-click **Start Viewer.command**. It builds the app and opens it. Next time, launch **Viewer.app** directly.

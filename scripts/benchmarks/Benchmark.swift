@@ -29,7 +29,7 @@ struct Benchmark {
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
                                                            reason: "Measure local Viewer performance")
         defer { ProcessInfo.processInfo.endActivity(activity) }
-        let result: [String: Double]
+        let result: [String: Any]
         do { result = try run(folder) }
         catch {
             FileHandle.standardError.write(Data("Benchmark failed: \(error)\n".utf8))
@@ -38,7 +38,7 @@ struct Benchmark {
         FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: result))
     }
 
-    static func run(_ folder: URL) throws -> [String: Double] {
+    static func run(_ folder: URL) throws -> [String: Any] {
         // Leave room for exactly three full rows with the standard macOS scroller.
         let size = NSSize(width: 1188, height: 645)
         let window = BenchmarkWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless,
@@ -80,7 +80,12 @@ struct Benchmark {
             return time
         }
 
-        var result = [String: Double]()
+        var result = [String: Any]()
+        result["tiles"] = rows * columns
+        result["album_count"] = Album.count
+        result["scroll_steps"] = steps
+        result["hitch_ms"] = hitchMS
+        result["row_checks"] = steps / stepsPerRow
         var start = CACurrentMediaTime()
         browser.openURL(folder)
         result["folder"] = try elapsed(from: start, waitingFor: "first grid") { filled(first: 0) }
@@ -105,7 +110,10 @@ struct Benchmark {
                 try key(direction > 0 ? "\u{F703}" : "\u{F702}")
                 times.append(try photoReady(index, from: start))
             }
-            result[direction > 0 ? "next" : "revisit"] = times.sorted()[times.count / 2]
+            // Keep each keystroke for published averages and the median for regression checks.
+            let metric = direction > 0 ? "next" : "revisit"
+            result[metric + "_steps"] = times
+            result[metric] = times.sorted()[times.count / 2]
         }
         try key("\u{1b}")
 
