@@ -8,7 +8,11 @@
 
 **One trip, five folders.** Press **⇧⌘S** to see photos and videos from every subfolder in one grid. When you find the shot, right-click it and choose **Go to Folder** to see what else you took there.
 
-**Which video has the puffin taking off?** Hover over a clip to play it silently. Drag along the bottom of its thumbnail to find the moment you want without opening each video.
+**Find a moment without opening the video.** Hover over a clip to play it silently. Drag left or right along the bottom of the thumbnail to scrub. Let go to keep watching from there.
+
+![A pointer scrubs forward and backward through a puffin video between two Iceland photos in the grid](docs/screenshots/scrub.gif)
+
+<sub><a href="https://commons.wikimedia.org/wiki/File:Atlantic_puffins_(Fratercula_arctica)_in_Iceland.webm">Atlantic puffins in Iceland</a> by buffy goodman, via The Nature Box (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>). Excerpt cropped and sampled for the demo.</sub>
 
 **Which frame is sharpest?** Use **←** and **→** to flip through a burst. Viewer gets the next shot ready while you look at this one. Press **Z** to check focus and **Esc** to land back on the same shot in the grid.
 
@@ -26,4 +30,4 @@ You’ll need **macOS 14 or later** and **Xcode**. [Download the source](https:/
 
 Drop a folder onto the window or press **⌘O**. Viewer handles JPEG, HEIC, many camera RAW formats, animated GIFs, and videos supported by macOS.
 
-[Keyboard shortcuts and user guide](docs/guide.md) · [How Viewer works](RECIPE.md) · [Unsplash photo credits](scripts/demo-photos.tsv)
+[Keyboard shortcuts and user guide](docs/guide.md) · [Performance benchmarks](docs/benchmarks.md) · [How Viewer works](RECIPE.md) · [Unsplash photo credits](scripts/demo-photos.tsv)

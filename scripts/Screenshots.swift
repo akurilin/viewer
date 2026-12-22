@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 
 // Capture the production browser offscreen so the screenshots contain only the demo album.
 @main
@@ -50,6 +51,81 @@ struct Screenshots {
         grid.show?(grid.numberOfItems(inSection: 0) - 1)
         try waitFor("full photo") { (photo.imageSize?.width ?? 0) >= size.width }
         try capture(window, to: output.appendingPathComponent("photo.jpg"))
+        try scrub(in: window, directory: album.deletingLastPathComponent())
+    }
+
+    // Capture a single row so the pointer and timestamp stay legible in the README.
+    static func scrub(in window: NSWindow, directory: URL) throws {
+        let browser = Browser()
+        window.contentViewController = browser
+        window.setContentSize(NSSize(width: Style.sidebar + 940, height: Style.header + 350))
+        guard let grid = browser.view.subviews.compactMap({ ($0 as? NSScrollView)?.documentView as? MediaGrid }).first,
+              let layout = grid.collectionViewLayout as? GridLayout else { throw CaptureError.missingViews }
+        grid.backgroundColors = [Style.canvas]
+        layout.target = 300
+        browser.openURL(directory.appendingPathComponent("Clips"))
+        try waitFor("clip and neighbors") {
+            grid.visibleItems().count == 3 && grid.visibleItems().allSatisfy {
+                ($0 as? Tile)?.picture.layer?.contents != nil
+            }
+        }
+        guard let tile = grid.item(at: IndexPath(item: 1, section: 0)) as? Tile,
+              let file = tile.file, file.kind == .video else { throw CaptureError.missingViews }
+        let picture = tile.picture
+        let track = picture.bounds.insetBy(dx: Scrub.trackInset, dy: 0)
+        func event(_ type: NSEvent.EventType, _ fraction: CGFloat) -> NSEvent {
+            let point = CGPoint(x: track.minX + track.width * fraction, y: 14)
+            return NSEvent.mouseEvent(with: type, location: picture.convert(point, to: nil), modifierFlags: [],
+                                      timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                      eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+
+        // Drive the same hover, press, drag and release as a real user.
+        let steps = 22
+        let positions = (0...steps).map { 0.5 - 0.44 * cos(.pi * Double($0) / Double(steps)) }
+        let path = positions + positions.dropLast().dropFirst().reversed()
+        grid.mouseMoved(with: event(.mouseMoved, path[0]))
+        defer { grid.stopHover() }
+        guard let preview = picture.subviews.compactMap({ $0 as? VideoPreview }).first,
+              let movie = preview.layer?.sublayers?.compactMap({ $0 as? AVPlayerLayer }).first
+        else { throw CaptureError.missingViews }
+        grid.mouseDown(with: event(.leftMouseDown, path[0]))
+        try waitFor("video duration") { (movie.player?.currentItem?.duration.seconds ?? 0) > 0 }
+        guard let item = movie.player?.currentItem else { throw CaptureError.missingViews }
+
+        // AppKit's bitmap capture skips the hardware video surface and cursor.
+        // Supply the frame at the player's seek time underneath the real timeline.
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file.url))
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        movie.isHidden = true
+        preview.layer?.contentsGravity = .resizeAspectFill
+        let arrow = NSCursor.arrow
+        let pointer = NSImageView(image: arrow.image)
+        grid.addSubview(pointer)
+        let crop = layout.metrics.frame(0).union(layout.metrics.frame(2)).insetBy(dx: -10, dy: -12)
+        for (index, fraction) in path.enumerated() {
+            try autoreleasepool {
+                let drag = event(.leftMouseDragged, fraction)
+                grid.mouseDragged(with: drag)
+                let target = fraction * item.duration.seconds
+                try waitFor("seek") { abs(item.currentTime().seconds - target) <= 0.16 }
+                let time = item.currentTime()
+                var frame: CGImage?
+                Task { frame = try? await generator.image(at: time).image }
+                try waitFor("video frame") { frame != nil }
+                preview.layer?.contents = frame
+                let point = grid.convert(drag.locationInWindow, from: nil)
+                pointer.frame = CGRect(origin: CGPoint(x: point.x - arrow.hotSpot.x, y: point.y - arrow.hotSpot.y),
+                                       size: arrow.image.size)
+                window.displayIfNeeded()
+                guard let bitmap = grid.bitmapImageRepForCachingDisplay(in: crop) else { throw CaptureError.render }
+                grid.cacheDisplay(in: crop, to: bitmap)
+                guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CaptureError.render }
+                try png.write(to: directory.appendingPathComponent(String(format: "%03d.png", index)))
+            }
+        }
+        grid.mouseUp(with: event(.leftMouseUp, path.last!))
     }
 
     // Pump AppKit while the real folder scan, thumbnails and full-size decode run.

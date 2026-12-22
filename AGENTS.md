@@ -5,6 +5,9 @@
   and verifies the release at `Viewer.app` in the project root.
 - Use windowless tests by default. Don't launch separate test apps or leave
   test windows or Finder alerts for Alex to dismiss.
+- For changes to folder loading, scrolling or photo decoding, also run
+  `./scripts/benchmark.py` on an idle Mac. Investigate regressions before
+  moving the baseline. See `docs/benchmarks.md`.
 - Don't write unit tests. End-to-end tests are welcome, but only for the happy
   path of a core scenario, such as opening a folder, browsing the grid, or
   viewing a photo. They confirm that the main features work. Don't use them to

@@ -58,8 +58,10 @@ Double-click **Start Viewer.command** to build and open Viewer. It rebuilds when
 
 Run `./scripts/check.sh` to test, build, sign and verify the app without opening windows. The app lives in the project root. The older path `build/Viewer.app` points to the same app. To open a particular folder from Terminal, run `swift run Viewer /path/to/folder`.
 
+Run `./scripts/benchmark.py` to compare browsing performance with a pinned release build on the same Mac. See [the benchmark guide](benchmarks.md) for the workload, results and regression rules.
+
 ## Recreate the screenshots
 
-On a Mac with Xcode, run `./scripts/screenshots.sh` from the project root. It downloads the [15 credited Unsplash photos](../scripts/demo-photos.tsv) into `build/screenshots/` on the first run and reuses them on subsequent runs. The temporary Iceland album uses only those photos.
+Run `./scripts/screenshots.sh` on a Mac with Xcode and FFmpeg including the libx264 encoder. The first run caches [15 Unsplash photos](../scripts/demo-photos.tsv) and [buffy goodman’s Iceland puffin footage](https://commons.wikimedia.org/wiki/File:Atlantic_puffins_(Fratercula_arctica)_in_Iceland.webm) ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) in `build/screenshots/`.
 
-The script renders Viewer's grid and photo view in a hidden window and writes both JPEGs to [docs/screenshots](screenshots/). It needs no screen recording access. The window controls, sidebar shortcuts and display scale can vary by Mac.
+The script renders the two JPEGs and the looping scrub demo in [docs/screenshots](screenshots/) without screen recording access. It drives the actual grid with mouse events in a hidden window. Since macOS omits the player surface and pointer from offscreen captures, the script adds the video frame at each seek and the system arrow at each mouse position. The animation illustrates the gesture. Its playback speed is set by the script. Window controls, sidebar shortcuts and display scale can vary by Mac.
