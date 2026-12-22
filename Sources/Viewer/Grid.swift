@@ -71,7 +71,8 @@ final class GridLayout: NSCollectionViewLayout {
 
 final class MediaGrid: NSCollectionView {
     var show: ((Int) -> Void)?
-    var trashMenu: ((Media) -> NSMenu?)?
+    var fileMenu: ((Media) -> NSMenu?)?
+    private var rangeAnchor: Int?
     private weak var hovered: Tile?
     private var preview: VideoPreview?
     private static let infoDelay: Duration = .seconds(2)
@@ -162,17 +163,38 @@ final class MediaGrid: NSCollectionView {
         guard let path = indexPathForItem(at: point), let tile = item(at: path) as? Tile,
               let file = tile.file else { return nil }
         stopHover()
-        selectionIndexPaths = [path]
+        // A context click inside a group acts on the entire selection.
+        if !selectionIndexes.contains(path.item) {
+            selectionIndexPaths = [path]
+            rangeAnchor = path.item
+        }
         window?.makeFirstResponder(self)
-        return trashMenu?(file)
+        return fileMenu?(file)
+    }
+
+    override func reloadData() {
+        rangeAnchor = nil
+        super.reloadData()
     }
 
     override func mouseDown(with event: NSEvent) {
         hideInfo()
+        let path = indexPathForItem(at: convert(event.locationInWindow, from: nil))
+        // Select in grid order across row boundaries. Keep the start fixed for repeated Shift-clicks.
+        if event.modifierFlags.contains(.shift), let end = path?.item {
+            let selected = selectionIndexes
+            let start = rangeAnchor.flatMap { selected.contains($0) ? $0 : nil } ?? selected.first ?? end
+            rangeAnchor = start
+            let range = IndexSet(integersIn: min(start, end)...max(start, end))
+            selectionIndexes = event.modifierFlags.contains(.command) ? selected.union(range) : range
+            window?.makeFirstResponder(self)
+            return
+        }
+        rangeAnchor = path?.item
         // Let selection gestures work across the entire tile, including a video's timeline.
-        if !event.modifierFlags.intersection([.command, .shift]).isEmpty {
+        if event.modifierFlags.contains(.command) {
             super.mouseDown(with: event)
-        } else if event.clickCount == 2, let path = indexPathForItem(at: convert(event.locationInWindow, from: nil)) {
+        } else if event.clickCount == 2, let path {
             show?(path.item)
         } else {
             track(event)

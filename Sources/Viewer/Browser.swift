@@ -20,7 +20,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     private let empty = EmptyState()
     private let detail = Detail()
     private let notice = TrashNotice()
-    private var trashHistory = [TrashEntry]()
+    private var trashHistory = [[TrashEntry]]()
     private var changingFiles = false {
         didSet { notice.undo.isEnabled = !changingFiles }
     }
@@ -38,7 +38,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
     private var sorting: Task<[Media]?, Never>?
     /// Which way the arrow keys last moved, so the viewer decodes the right neighbor early.
     private var direction = 1
-    /// Keep the Finder selection even if Escape closes the detail view during the scan.
+    /// Select the requested file when its folder finishes loading, even if detail is closed.
     private var pendingReveal: Media?
     private var sidebarVisible = true
     private let starter: StarterFolder
@@ -66,12 +66,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         grid.dataSource = self
         grid.delegate = self
         grid.show = { [weak self] in self?.showDetail($0) }
-        grid.trashMenu = { [weak self] file in
-            guard let self else { return nil }
-            let menu = NSMenu()
-            menu.addItem(self.trashItem(for: file))
-            return menu
-        }
+        grid.fileMenu = { [weak self] file in self?.fileMenu(for: file) }
         notice.undo.target = self
         notice.undo.action = #selector(undoTrash(_:))
         grid.autoresizingMask = [.width]
@@ -192,7 +187,8 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
         alert.beginSheetModal(for: window)
     }
 
-    private func browse(_ url: URL, via move: Navigation.Move = .open, opening file: Media? = nil) {
+    private func browse(_ url: URL, via move: Navigation.Move = .open, opening file: Media? = nil,
+                        selecting selection: Media? = nil) {
         grid.stopHover()
         scan?.cancel()
         if let file {
@@ -225,7 +221,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
                     refresh(live: true)
                 }
             case .success(let (folder, watcher)):
-                pendingReveal = file
+                pendingReveal = file ?? selection
                 if file == nil { dismissDetail() }
                 navigation.visit(folder.url, via: move)
                 self.folder = folder
@@ -308,7 +304,7 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
                 grid.scroll(.zero)
                 if detail.isHidden { view.window?.makeFirstResponder(grid) }
             }
-            // Escape can close the opened file before its folder is listed. Keep it selected.
+            // Go to Folder and Escape during a Finder open both reveal the file in the grid.
             if detail.isHidden, let position {
                 let path = IndexPath(item: position, section: 0)
                 grid.selectionIndexPaths = [path]
@@ -548,27 +544,43 @@ final class Browser: NSViewController, NSCollectionViewDataSource, NSCollectionV
 }
 
 extension Browser: NSMenuItemValidation {
-    private var currentFile: Media? {
+    private var trashIndexes: IndexSet {
         // Selecting a sidebar folder must not target a previously selected photo for Trash.
-        guard !sidebar.hasFocus else { return nil }
-        // Trash acts on a single file. Never pick an arbitrary member of a drag selection.
-        guard detail.index != nil || grid.selectionIndexes.count == 1,
-              let index = detail.index ?? grid.selectionIndexes.first,
-              files.indices.contains(index) else { return nil }
-        return files[index]
+        guard !sidebar.hasFocus else { return [] }
+        if detail.isHidden { return grid.selectionIndexes }
+        guard let index = detail.index, files.indices.contains(index) else { return [] }
+        return IndexSet(integer: index)
+    }
+
+    private var trashTargets: [Media] { trashIndexes.map { files[$0] } }
+
+    private func fileMenu(for file: Media) -> NSMenu {
+        let menu = NSMenu()
+        // Navigation follows the clicked file even when the selection spans several folders.
+        if folder?.relativePath(of: file.url)?.contains("/") == true {
+            let go = ActionItem("Go to Folder") { [weak self] in
+                self?.browse(file.url.deletingLastPathComponent(), selecting: file)
+            }
+            go.image = symbol("folder")
+            menu.addItem(go)
+            menu.addItem(.separator())
+        }
+        menu.addItem(trashItem(for: trashTargets))
+        return menu
     }
 
     private var canChangeFiles: Bool {
         !changingFiles && scan == nil && pendingReveal == nil && view.window?.attachedSheet == nil
     }
 
-    func trashItem(for file: Media? = nil) -> NSMenuItem {
+    func trashItem(for selection: [Media]? = nil) -> NSMenuItem {
         let backspace = String(UnicodeScalar(NSBackspaceCharacter)!)
         let item = NSMenuItem(title: "Move to Trash", action: #selector(moveToTrash(_:)), keyEquivalent: backspace)
         item.target = self
-        if let file {
+        if let selection {
+            if selection.count > 1 { item.title = "Move \(selection.count.formatted()) Items to Trash" }
             item.image = symbol("trash")
-            item.representedObject = file
+            item.representedObject = selection
         }
         return item
     }
@@ -581,7 +593,7 @@ extension Browser: NSMenuItemValidation {
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
-        case #selector(moveToTrash(_:)): return canChangeFiles && currentFile != nil
+        case #selector(moveToTrash(_:)): return canChangeFiles && !trashIndexes.isEmpty
         case #selector(toggleSubfolders(_:)):
             menuItem.state = includeSubfolders ? .on : .off
             return folder != nil && detail.isHidden
@@ -591,33 +603,32 @@ extension Browser: NSMenuItemValidation {
     }
 
     @objc func moveToTrash(_ sender: NSMenuItem?) {
-        guard canChangeFiles, let file = currentFile else { return }
-        // A live refresh can reorder the grid while a context menu is open.
-        if let clicked = sender?.representedObject as? Media, clicked != file { return }
+        guard canChangeFiles else { return }
+        let targets = trashTargets
+        guard !targets.isEmpty else { return }
+        // A live refresh can change the selection while a context menu is open.
+        if let clicked = sender?.representedObject as? [Media], clicked != targets { return }
         grid.stopHover()
         changingFiles = true
         Task {
             defer { finishFileChange() }
-            do {
-                let entry = try await TrashEntry.move(file)
-                if currentFile == file { advancePastSelection() }
-                folder?.files.removeAll { $0.url == file.url }
-                if let entry {
-                    trashHistory.append(entry)
-                    notice.show(file.name)
-                } else {
-                    notice.dismiss()
-                    alert("Use Finder to put the file back from Trash.", title: "Moved to Trash")
-                }
-            } catch {
-                alert(error.localizedDescription, title: "Couldn’t move “\(file.name)” to Trash")
+            let (moved, entries, problems) = await TrashEntry.move(targets)
+            // Advance for single-file culling. A batch leaves only unsuccessful items selected.
+            if targets.count == 1, !moved.isEmpty, trashTargets == targets { advancePastSelection() }
+            folder?.files.removeAll { moved.contains($0.url) }
+            if !entries.isEmpty {
+                trashHistory.append(entries)
+                notice.show(entries)
+            } else if !moved.isEmpty {
+                notice.dismiss()
             }
+            reportTrashProblems(problems)
         }
     }
 
     // Keep culling in the same view, falling back to the previous item at the end.
     private func advancePastSelection() {
-        guard let index = detail.index ?? grid.selectionIndexPaths.first?.item else { return }
+        guard let index = trashIndexes.first else { return }
         let next = index + 1 < files.count ? index + 1 : index - 1
         guard next >= 0 else { dismissDetail(); return }
         if !detail.isHidden {
@@ -628,26 +639,28 @@ extension Browser: NSMenuItemValidation {
     }
 
     @objc func undoTrash(_ sender: Any?) {
-        guard canChangeFiles, let entry = trashHistory.last else { return }
+        guard canChangeFiles, let entries = trashHistory.popLast() else { return }
         changingFiles = true
         Task {
             defer { finishFileChange() }
-            do {
-                try await entry.restore()
-                trashHistory.removeLast()
-                notice.dismiss()
-                let file = entry.file
-                if folder?.relativePath(of: file.url) != nil,
-                   folder?.files.contains(where: { $0.url == file.url }) == false {
-                    folder?.files.append(file)
-                }
-            } catch CocoaError.fileWriteFileExists {
-                alert("Rename the newer file in Finder, then press ⌘Z again. The original is still in Trash.",
-                      title: "“\(entry.file.name)” already exists")
-            } catch {
-                alert(error.localizedDescription, title: "Couldn’t restore “\(entry.file.name)”")
+            let (restored, remaining, problems) = await TrashEntry.restore(entries)
+            // The watcher may already have seen some restores. Merge the whole batch once.
+            if let folder {
+                let present = Set(folder.files.map(\.url))
+                let additions = restored.filter { !present.contains($0.url) && folder.relativePath(of: $0.url) != nil }
+                self.folder?.files.append(contentsOf: additions)
             }
+            if !remaining.isEmpty { trashHistory.append(remaining) }
+            notice.dismiss()
+            reportTrashProblems(problems)
         }
+    }
+
+    private func reportTrashProblems(_ problems: [String]) {
+        guard !problems.isEmpty else { return }
+        let visibleLimit = 3
+        let title = problems.count == 1 ? "Trash" : "\(problems.count.formatted()) items need attention"
+        alert(problems.prefix(visibleLimit).joined(separator: "\n\n"), title: title)
     }
 
     private func finishFileChange() {

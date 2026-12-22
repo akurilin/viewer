@@ -122,8 +122,9 @@ final class TrashNotice: Surface {
         close.frame = CGRect(x: bounds.width - 36, y: 9, width: 28, height: 28)
     }
 
-    func show(_ name: String) {
-        message.stringValue = "Moved “\(name)” to Trash"
+    func show(_ entries: [TrashEntry]) {
+        let description = entries.count == 1 ? "“\(entries[0].file.name)”" : "\(entries.count.formatted()) items"
+        message.stringValue = "Moved \(description) to Trash"
         message.toolTip = message.stringValue
         isHidden = false
         timeout?.cancel()

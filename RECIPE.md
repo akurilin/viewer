@@ -30,6 +30,8 @@ without importing anything or leaving a browsing history in Viewer.
 - **Include Subfolders** (⇧⌘S) combines the whole tree in one grid.
   Show relative paths in the viewer so repeated names like
   `Italy/IMG_0001.jpg` and `Spain/IMG_0001.jpg` are easy to distinguish.
+  Right-click a nested file and choose Go to Folder to open its
+  containing folder with that file selected.
   Keep the choice across folder changes and start each session with it off.
 - **Inspect a file** by hovering over its tile for two seconds. Show the
   filename, format, size, dates, relative folder and available video
@@ -56,8 +58,9 @@ elsewhere preserve selection, scroll position and playback.
 | Finder opens a file | Show it immediately. Fill in the counter and enable navigation when the sorted folder arrives. |
 | Another app replaces the open photo | Keep the old pixels visible while decoding the replacement. |
 | Another app removes the open file | Return to the grid. |
-| The user chooses **Move to Trash** or presses ⌘Delete | Move one file to the system Trash. Advance to the next item, or the previous one at the end. Ignore key repeats. |
-| The user clicks **Undo** or presses ⌘Z | Restore the file to its original folder without overwriting a newer file. Allow repeated undo until quit, even after the notice disappears. |
+| The user ⇧-clicks a thumbnail | Select the entire range across rows, starting at the last clicked thumbnail. |
+| The user chooses **Move to Trash** or presses ⌘Delete | Move the grid selection or the open file to the system Trash. Right-clicking within a selection keeps it intact. For single files, advance to the next item or the previous one at the end. Ignore key repeats. |
+| The user clicks **Undo** or presses ⌘Z | Restore one group to its original folders without overwriting newer files. Allow repeated undo until quit, even after the notice disappears. |
 
 Keep navigation, thumbnails, playback positions and undo history in memory.
 Use an in-app folder picker to avoid saving the last directory. Keep no
@@ -97,8 +100,8 @@ verify the release at `Viewer.app` in the project root.
    selects the second photo.
 3. Hover over a video, then open it. The preview plays silently and Space
    pauses full-size playback.
-4. Move a selected file to Trash and undo. The file returns to its
-   original path and reappears in the grid.
+4. Shift-click across rows and trash the selection from its context
+   menu. Trash the remaining files with ⌘Delete. Undo each group.
 5. Include subfolders, add a nested photo and switch back. The grid picks
    up the addition and then shows only the top level.
 6. Set a starter folder and relaunch. Viewer opens that folder. Remove

@@ -168,19 +168,33 @@ final class EndToEndTests: XCTestCase {
     }
 
     func testMoveToTrashAndUndo() async throws {
-        for index in 1...2 { try writePhoto("Viewer-test-\(index)-\(suite).png") }
+        let total = 8
+        for index in 1...total { try writePhoto("Viewer-test-\(index)-\(suite).png") }
         browser.openURL(root)
-        try await waitFor("thumbnails") { self.count == 2 }
-        let file = try XCTUnwrap(tile(0)?.file)
+        try await waitFor("thumbnails") { self.count == total }
 
-        grid.selectionIndexPaths = [IndexPath(item: 0, section: 0)]
+        // Start in the second row and extend backwards across the row boundary.
+        grid.mouseDown(with: try gridEvent(.leftMouseDown, at: 6))
+        grid.mouseUp(with: try gridEvent(.leftMouseUp, at: 6))
+        grid.mouseDown(with: try gridEvent(.leftMouseDown, at: 1, modifiers: .shift))
+        grid.mouseUp(with: try gridEvent(.leftMouseUp, at: 1, modifiers: .shift))
+        let range = 1...6
+        XCTAssertEqual(grid.selectionIndexes, IndexSet(integersIn: range))
+        let urls = try range.map { try XCTUnwrap(tile($0)?.file?.url) }
+        let menu = try XCTUnwrap(grid.menu(for: gridEvent(.rightMouseDown, at: 3)))
+        menu.performActionForItem(at: 0)
+        try await waitFor("group removal") { self.count == total - range.count }
+        XCTAssertTrue(urls.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+
+        // Trash the remaining two by keyboard. Each Undo should restore one group.
+        grid.selectAll(nil)
         try press("\u{7F}", .command)
-        try await waitFor("removal") { self.count == 1 }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: file.url.path))
-
+        try await waitFor("trash all") { self.count == 0 }
         browser.undoTrash(nil)
-        try await waitFor("undo") { self.count == 2 }
-        XCTAssertTrue(FileManager.default.fileExists(atPath: file.url.path))
+        try await waitFor("undo keyboard action") { self.count == total - range.count }
+        browser.undoTrash(nil)
+        try await waitFor("undo context menu action") { self.count == total }
+        XCTAssertTrue(urls.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
     }
 
     func testIncludeSubfolders() async throws {
@@ -195,12 +209,7 @@ final class EndToEndTests: XCTestCase {
         browser.toggleSubfolders(nil)
         try await waitFor("all folders") { self.count == 3 }
         // Hover over the nested photo to see both its name and the folder it came from.
-        let photo = try XCTUnwrap(tile(2)?.view)
-        let center = NSPoint(x: photo.bounds.midX, y: photo.bounds.midY)
-        let hover = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: photo.convert(center, to: nil),
-            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
-            eventNumber: 0, clickCount: 0, pressure: 0))
-        grid.mouseMoved(with: hover)
+        grid.mouseMoved(with: try gridEvent(.mouseMoved, at: 2))
         try await waitFor("file details") { self.browser.view.subviews.contains { $0 is FileTip } }
         let tip = try XCTUnwrap(browser.view.subviews.first { $0 is FileTip })
         let fields = tip.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
@@ -209,6 +218,14 @@ final class EndToEndTests: XCTestCase {
 
         try writePhoto("Italy/Rome/Photo 4.png")
         try await waitFor("new file in a subfolder") { self.count == 4 }
+
+        let menu = try XCTUnwrap(grid.menu(for: gridEvent(.rightMouseDown, at: 3)))
+        let go = try XCTUnwrap(menu.item(withTitle: "Go to Folder"))
+        menu.performActionForItem(at: menu.index(of: go))
+        try await waitFor("Rome") { self.count == 2 && self.grid.selectionIndexes == [1] }
+        XCTAssertEqual(tile(1)?.file?.name, "Photo 4.png")
+        browser.navigate(.back)
+        try await waitFor("original folder") { self.count == 4 }
 
         browser.toggleSubfolders(nil)
         try await waitFor("one folder again") { self.count == 1 }
@@ -234,6 +251,14 @@ final class EndToEndTests: XCTestCase {
     private var detail: Detail { browser.view.subviews.compactMap { $0 as? Detail }.first! }
     private var count: Int { grid.numberOfItems(inSection: 0) }
     private func tile(_ index: Int) -> Tile? { grid.item(at: IndexPath(item: index, section: 0)) as? Tile }
+
+    private func gridEvent(_ type: NSEvent.EventType, at index: Int, modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+        let view = try XCTUnwrap(tile(index)?.view)
+        let center = NSPoint(x: view.bounds.midX, y: view.bounds.midY)
+        return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(center, to: nil),
+            modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: type == .mouseMoved ? 0 : 1, pressure: 0))
+    }
 
     private func launch() {
         let size = NSSize(width: 1050, height: 700)
